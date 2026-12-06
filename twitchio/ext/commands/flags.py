@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, TypeGuard, Union
 from twitchio.utils import MISSING, resolve_annotation
 
 from .exceptions import (
+    BadArgument,
     BadFlagArgument,
     FlagError,
     MissingFlagArgument,
@@ -78,6 +79,13 @@ except ImportError:
 
 def _is_union(annotation: Any) -> bool:
     return isinstance(annotation, UnionType) or getattr(annotation, "__origin__", None) is Union
+
+
+def _is_switch(flag: Flag) -> bool:
+    annotation = flag.annotation
+    if _is_union(annotation):
+        return set(annotation.__args__) == {bool, type(None)}
+    return annotation is bool
 
 
 @dataclass
@@ -127,6 +135,15 @@ class Flag:
         A required flag has no default value.
         """
         return self.default is MISSING
+
+    @property
+    def switch(self) -> bool:
+        """Property returning whether the flag is a switch.
+
+        A switch is a flag annotated as ``bool`` or ``bool | None``. It can be given without a value,
+        e.g. ``--recreate``, which converts to ``True``. It still accepts a value, e.g. ``--recreate no``.
+        """
+        return _is_switch(self)
 
 
 def flag(
@@ -387,7 +404,20 @@ class FlagsMeta(type):
         keys = sorted(keys, key=len, reverse=True)
 
         joined = "|".join(keys)
-        pattern = re.compile(f"(({re.escape(prefix)})(?P<flag>{joined}){re.escape(delimiter)})", regex_flags)
+        pattern_str = f"(({re.escape(prefix)})(?P<flag>{joined}){re.escape(delimiter)})"
+
+        # A flag at the very end of the input has no delimiter after it. Switches can be given like that, and so can
+        # any flag when there is a prefix, which makes the flag unambiguous (it then raises MissingFlagArgument).
+        if prefix:
+            end_keys = keys
+        else:
+            end_keys = [re.escape(k) for k, f in flags.items() if f.switch]
+            end_keys.extend(re.escape(a) for a, target in aliases.items() if flags[target].switch)
+            end_keys = sorted(end_keys, key=len, reverse=True)
+        if end_keys:
+            pattern_str += rf"|(({re.escape(prefix)})(?P<end>{'|'.join(end_keys)})(?=\s*$))"
+
+        pattern = re.compile(pattern_str, regex_flags)
         attrs["__commands_flag_regex__"] = pattern
         attrs["__commands_flags__"] = flags
         attrs["__commands_flag_aliases__"] = aliases
@@ -416,7 +446,10 @@ async def _run_converter(ctx: Context[Any], flag: Flag, annotation: Any, argumen
     except FlagError:
         raise
     except Exception as e:
-        raise BadFlagArgument(flag, argument, e) from e
+        # Command._do_conversion wraps errors from converters in a generic BadArgument: unwrap it,
+        # so the flag error carries the converter's own exception.
+        original = e.__cause__ if isinstance(e, BadArgument) and isinstance(e.__cause__, Exception) else e
+        raise BadFlagArgument(flag, argument, original) from original
 
 
 async def _tuple_convert_all(ctx: Context[Any], argument: str, flag: Flag, converter: Any) -> tuple[Any, ...]:
@@ -488,6 +521,7 @@ class FlagConverter(metaclass=FlagsMeta):
     - ``T``: one value converted to ``T``. Any converter that works on command parameters works here, e.g. ``int``,
       ``bool``, :class:`twitchio.User` or a custom :class:`~twitchio.ext.commands.Converter`.
     - ``T | None``: same as ``T``, with ``None`` as the default.
+    - ``bool`` or ``bool | None``: a switch. It can be given without a value, e.g. ``--recreate``, which means ``True``.
     - ``list[T]``: the flag may be given several times, each value is converted to ``T``.
     - ``tuple[A, B]``: one value split into quoted words, converted to ``A`` and ``B``.
     - ``tuple[T, ...]``: one value split into quoted words, each converted to ``T``.
@@ -607,7 +641,7 @@ class FlagConverter(metaclass=FlagsMeta):
 
         for match in cls.__commands_flag_regex__.finditer(argument):
             begin, end = match.span(0)
-            key = match.group("flag")
+            key = match.group("flag") or match.group("end")
             if case_insensitive:
                 key = key.casefold()
 
@@ -618,7 +652,9 @@ class FlagConverter(metaclass=FlagsMeta):
             if last_position and last_flag is not None:
                 value = argument[last_position : begin - 1].lstrip()
                 if not value:
-                    raise MissingFlagArgument(last_flag)
+                    if not last_flag.switch:
+                        raise MissingFlagArgument(last_flag)
+                    value = "true"
 
                 name = last_flag.name.casefold() if case_insensitive else last_flag.name
                 result.setdefault(name, []).append(value)
@@ -631,7 +667,9 @@ class FlagConverter(metaclass=FlagsMeta):
 
         if last_flag is not None:
             if not value:
-                raise MissingFlagArgument(last_flag)
+                if not last_flag.switch:
+                    raise MissingFlagArgument(last_flag)
+                value = "true"
 
             name = last_flag.name.casefold() if case_insensitive else last_flag.name
             result.setdefault(name, []).append(value)
