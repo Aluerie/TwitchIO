@@ -23,16 +23,21 @@ SOFTWARE.
 """
 
 import inspect
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from twitchio.exceptions import TwitchioException
 
 from .cooldowns import BaseCooldown
 
 
+if TYPE_CHECKING:
+    from .flags import Flag
+
+
 __all__ = (
     "ArgumentError",
     "BadArgument",
+    "BadFlagArgument",
     "CommandError",
     "CommandExistsError",
     "CommandHookError",
@@ -42,15 +47,20 @@ __all__ = (
     "ComponentLoadError",
     "ConversionError",
     "ExpectedClosingQuoteError",
+    "FlagError",
     "GuardFailure",
     "InputError",
     "InvalidEndOfQuotedStringError",
+    "MissingFlagArgument",
     "MissingRequiredArgument",
+    "MissingRequiredFlag",
     "ModuleAlreadyLoadedError",
     "ModuleLoadFailure",
     "ModuleNotLoadedError",
     "NoEntryPointError",
     "PrefixError",
+    "TooManyArguments",
+    "TooManyFlags",
     "TranslatorError",
     "UnexpectedQuoteError",
 )
@@ -156,6 +166,94 @@ class MissingRequiredArgument(ArgumentError):
     def __init__(self, param: inspect.Parameter) -> None:
         self.param: inspect.Parameter = param
         super().__init__(f'"{param.name}" is a required argument which is missing.')
+
+
+class TooManyArguments(ArgumentError):
+    """Exception raised when a command receives more arguments than it accepts."""
+
+
+class FlagError(BadArgument):
+    """Base exception for all :class:`~twitchio.ext.commands.FlagConverter` parsing errors.
+
+    Attributes
+    ----------
+    flag: :class:`~twitchio.ext.commands.Flag`
+        The flag that caused the error.
+    """
+
+    def __init__(self, msg: str, *, flag: "Flag", value: str | None = None) -> None:
+        self.flag: Flag = flag
+        super().__init__(msg, name=flag.name, value=value)
+
+
+class TooManyFlags(FlagError):
+    """Exception raised when a flag has received too many values.
+
+    Attributes
+    ----------
+    flag: :class:`~twitchio.ext.commands.Flag`
+        The flag that received too many values.
+    values: list[str]
+        The values that were passed.
+    """
+
+    def __init__(self, flag: "Flag", values: list[str]) -> None:
+        self.values: list[str] = values
+        super().__init__(
+            f'Too many values for flag "{flag.name}", expected {flag.max_args} but received {len(values)}.',
+            flag=flag,
+        )
+
+
+class BadFlagArgument(FlagError):
+    """Exception raised when a flag failed to convert a value.
+
+    Attributes
+    ----------
+    flag: :class:`~twitchio.ext.commands.Flag`
+        The flag that failed to convert.
+    argument: str
+        The argument supplied by the caller that was not converted.
+    original: Exception
+        The exception that was raised during conversion.
+    """
+
+    def __init__(self, flag: "Flag", argument: str, original: Exception) -> None:
+        self.argument: str = argument
+        self.original: Exception = original
+
+        try:
+            name = flag.annotation.__name__
+        except AttributeError:
+            name = flag.annotation.__class__.__name__
+
+        super().__init__(f'Could not convert "{argument}" to {name} for flag "{flag.name}".', flag=flag, value=argument)
+
+
+class MissingRequiredFlag(FlagError):
+    """Exception raised when a required flag was not given.
+
+    Attributes
+    ----------
+    flag: :class:`~twitchio.ext.commands.Flag`
+        The required flag that was not found.
+    """
+
+    def __init__(self, flag: "Flag") -> None:
+        super().__init__(f'Flag "{flag.name}" is required and missing.', flag=flag)
+
+
+class MissingFlagArgument(FlagError):
+    """Exception raised when a flag did not get a value.
+
+    Attributes
+    ----------
+    flag: :class:`~twitchio.ext.commands.Flag`
+        The flag that did not get a value.
+    """
+
+    def __init__(self, flag: "Flag") -> None:
+        super().__init__(f'Flag "{flag.name}" does not have an argument.', flag=flag)
 
 
 class ModuleError(TwitchioException):

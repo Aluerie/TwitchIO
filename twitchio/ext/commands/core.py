@@ -39,6 +39,7 @@ from twitchio.utils import MISSING, unwrap_function
 from .converters import CONVERTER_MAPPING, DEFAULT_CONVERTERS, Converter
 from .cooldowns import BaseCooldown, Bucket, BucketType, Cooldown, KeyT
 from .exceptions import *
+from .flags import is_flag
 from .types_ import CommandOptions, Component_T
 
 
@@ -552,10 +553,19 @@ class Command(Generic[Component_T, P]):
 
         try:
             result = await result
+        except CommandError:
+            raise
         except Exception as e:
             raise BadArgument(f'Failed to convert "{name}" to {type(converter)}', name=name, value=raw) from e
 
         return result
+
+    async def _missing_argument_default(self, context: Context[BotT], param: inspect.Parameter) -> Any:
+        annotation = param.annotation
+        if is_flag(annotation) and annotation._can_be_constructible():
+            return await annotation._construct_default(context)
+
+        raise MissingRequiredArgument(param=param)
 
     async def _parse_arguments(self, context: Context[BotT]) -> ...:
         context._view.skip_ws()
@@ -572,7 +582,8 @@ class Command(Generic[Component_T, P]):
                     break
 
                 if param.default == param.empty:
-                    raise MissingRequiredArgument(param=param)
+                    kwargs[param.name] = await self._missing_argument_default(context, param)
+                    continue
 
                 kwargs[param.name] = param.default
 
@@ -601,7 +612,8 @@ class Command(Generic[Component_T, P]):
                     continue
 
                 if param.default == param.empty:
-                    raise MissingRequiredArgument(param=param)
+                    args.append(await self._missing_argument_default(context, param))
+                    continue
 
                 args.append(param.default)
 

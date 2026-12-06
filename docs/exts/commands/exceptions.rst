@@ -39,6 +39,18 @@ Exceptions
 
 .. autoexception:: twitchio.ext.commands.MissingRequiredArgument
 
+.. autoexception:: twitchio.ext.commands.TooManyArguments
+
+.. autoexception:: twitchio.ext.commands.FlagError
+
+.. autoexception:: twitchio.ext.commands.BadFlagArgument
+
+.. autoexception:: twitchio.ext.commands.MissingFlagArgument
+
+.. autoexception:: twitchio.ext.commands.MissingRequiredFlag
+
+.. autoexception:: twitchio.ext.commands.TooManyFlags
+
 .. autoexception:: twitchio.ext.commands.UnexpectedQuoteError
 
 .. autoexception:: twitchio.ext.commands.InvalidEndOfQuotedStringError
@@ -76,7 +88,13 @@ Exception Hierarchy
             - :exc:`ArgumentError`
                 - :exc:`ConversionError`
                     - :exc:`BadArgument`
+                        - :exc:`FlagError`
+                            - :exc:`BadFlagArgument`
+                            - :exc:`MissingFlagArgument`
+                            - :exc:`MissingRequiredFlag`
+                            - :exc:`TooManyFlags`
                 - :exc:`MissingRequiredArgument`
+                - :exc:`TooManyArguments`
                 - :exc:`UnexpectedQuoteError`
                 - :exc:`InvalidEndOfQuotedStringError`
                 - :exc:`ExpectedClosingQuoteError`

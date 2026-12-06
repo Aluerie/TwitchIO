@@ -29,4 +29,5 @@ from .converters import *
 from .cooldowns import *
 from .core import *
 from .exceptions import *
+from .flags import *
 from .translators import *

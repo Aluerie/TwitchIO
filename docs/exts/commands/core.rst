@@ -104,6 +104,18 @@ Converters
     :members:
 
 
+Flags
+#####
+
+.. autoclass:: twitchio.ext.commands.FlagConverter()
+    :members:
+
+.. autoclass:: twitchio.ext.commands.Flag()
+    :members:
+
+.. autofunction:: twitchio.ext.commands.flag
+
+
 Translators
 ###########
 
