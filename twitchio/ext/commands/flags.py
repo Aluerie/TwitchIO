@@ -208,7 +208,7 @@ def is_flag(obj: Any) -> TypeGuard[type[FlagConverter]]:
     return hasattr(obj, "__commands_is_flag__")
 
 
-def _validate_flag_name(name: str, *, prefix: str, delimiter: str) -> None:
+def _validate_flag_name(name: str, *, prefixes: tuple[str, ...], delimiter: str) -> None:
     if not name:
         raise ValueError("flag names should not be empty")
 
@@ -218,10 +218,14 @@ def _validate_flag_name(name: str, *, prefix: str, delimiter: str) -> None:
         if ch == "\\":
             raise ValueError(f"flag name {name!r} cannot have backslashes")
 
-    # Only the whole prefix or delimiter makes parsing ambiguous: with prefix "--", "--remove-only" is fine.
-    for forbidden in (prefix, delimiter):
-        if forbidden and forbidden in name:
-            raise ValueError(f"flag name {name!r} cannot have {forbidden!r} within it")
+    if delimiter and delimiter in name:
+        raise ValueError(f"flag name {name!r} cannot have the delimiter {delimiter!r} within it")
+
+    # Flags only match at the start of the input or after whitespace, so a prefix inside a name is fine
+    # ("--remove-only" with prefix "-"). A name starting with a prefix would be ambiguous: "--x" is "-" + "-x" or "--" + "x".
+    for prefix in prefixes:
+        if prefix and name.startswith(prefix):
+            raise ValueError(f"flag name {name!r} cannot start with the prefix {prefix!r}")
 
 
 def _get_flags(namespace: dict[str, Any], globals: dict[str, Any], locals: dict[str, Any]) -> dict[str, Flag]:
@@ -328,6 +332,7 @@ class FlagsMeta(type):
         __commands_flag_case_insensitive__: bool
         __commands_flag_delimiter__: str
         __commands_flag_prefix__: str
+        __commands_flag_prefixes__: tuple[str, ...]
         __commands_flag_positional__: Flag | None
 
     def __new__(
@@ -338,7 +343,7 @@ class FlagsMeta(type):
         *,
         case_insensitive: bool = MISSING,
         delimiter: str = MISSING,
-        prefix: str = MISSING,
+        prefix: str | tuple[str, ...] = MISSING,
     ) -> FlagsMeta:
         attrs["__commands_is_flag__"] = True
 
@@ -369,31 +374,39 @@ class FlagsMeta(type):
                 if delimiter is MISSING:
                     attrs["__commands_flag_delimiter__"] = base.__dict__["__commands_flag_delimiter__"]
                 if prefix is MISSING:
-                    attrs["__commands_flag_prefix__"] = base.__dict__["__commands_flag_prefix__"]
+                    attrs["__commands_flag_prefixes__"] = base.__dict__["__commands_flag_prefixes__"]
 
         if case_insensitive is not MISSING:
             attrs["__commands_flag_case_insensitive__"] = case_insensitive
         if delimiter is not MISSING:
             attrs["__commands_flag_delimiter__"] = delimiter
         if prefix is not MISSING:
-            attrs["__commands_flag_prefix__"] = prefix
+            prefixes_ = (prefix,) if isinstance(prefix, str) else tuple(prefix)
+            if not prefixes_:
+                raise ValueError("prefix cannot be an empty tuple")
+            attrs["__commands_flag_prefixes__"] = prefixes_
 
         case_insensitive = attrs.setdefault("__commands_flag_case_insensitive__", False)
         delimiter = attrs.setdefault("__commands_flag_delimiter__", ":")
-        prefix = attrs.setdefault("__commands_flag_prefix__", "")
+        prefixes: tuple[str, ...] = attrs.setdefault("__commands_flag_prefixes__", ("",))
+        # The first prefix is the primary one, e.g. for help messages.
+        attrs["__commands_flag_prefix__"] = prefixes[0]
 
-        positional: Flag | None = None
         for flag_name, flag in _get_flags(attrs, global_ns, local_ns).items():
             flags[flag_name] = flag
             aliases.update(dict.fromkeys(flag.aliases, flag_name))
-            if flag.positional:
-                positional = flag
-        attrs["__commands_flag_positional__"] = positional
+
+        # Inherited flags count too: a subclass keeps its base class's positional flag.
+        positionals = [flag for flag in flags.values() if flag.positional]
+        if len(positionals) > 1:
+            names = ", ".join(repr(flag.name) for flag in positionals)
+            raise TypeError(f"Only one positional flag is allowed, got {names}.")
+        attrs["__commands_flag_positional__"] = positionals[0] if positionals else None
 
         for flag_name in flags:
-            _validate_flag_name(flag_name, prefix=prefix, delimiter=delimiter)
+            _validate_flag_name(flag_name, prefixes=prefixes, delimiter=delimiter)
         for alias_name in aliases:
-            _validate_flag_name(alias_name, prefix=prefix, delimiter=delimiter)
+            _validate_flag_name(alias_name, prefixes=prefixes, delimiter=delimiter)
 
         regex_flags = 0
         if case_insensitive:
@@ -406,18 +419,22 @@ class FlagsMeta(type):
         keys = sorted(keys, key=len, reverse=True)
 
         joined = "|".join(keys)
-        pattern_str = f"(({re.escape(prefix)})(?P<flag>{joined}){re.escape(delimiter)})"
+        # Longest prefix first, so "--to" is read as "--" + "to", not "-" + "-to".
+        prefix_group = "|".join(re.escape(p) for p in sorted(prefixes, key=len, reverse=True))
+        # A flag must start the input or follow whitespace: "well-to do" has no "-to" flag in it.
+        start = r"(?<!\S)"
+        pattern_str = f"({start}({prefix_group})(?P<flag>{joined}){re.escape(delimiter)})"
 
         # A flag at the very end of the input has no delimiter after it. Switches can be given like that, and so can
         # any flag when there is a prefix, which makes the flag unambiguous (it then raises MissingFlagArgument).
-        if prefix:
+        if all(prefixes):
             end_keys = keys
         else:
             end_keys = [re.escape(k) for k, f in flags.items() if f.switch]
             end_keys.extend(re.escape(a) for a, target in aliases.items() if flags[target].switch)
             end_keys = sorted(end_keys, key=len, reverse=True)
         if end_keys:
-            pattern_str += rf"|(({re.escape(prefix)})(?P<end>{'|'.join(end_keys)})(?=\s*$))"
+            pattern_str += rf"|({start}({prefix_group})(?P<end>{'|'.join(end_keys)})(?=\s*$))"
 
         pattern = re.compile(pattern_str, regex_flags)
         attrs["__commands_flag_regex__"] = pattern
@@ -547,8 +564,10 @@ class FlagConverter(metaclass=FlagsMeta):
     case_insensitive: bool
         A class parameter to toggle case insensitivity of the flag parsing.
         If ``True`` then flags are parsed in a case insensitive manner. Defaults to ``False``.
-    prefix: str
+    prefix: str | tuple[str, ...]
         The prefix that all flags must be prefixed with. By default there is no prefix.
+        A tuple allows several prefixes, each usable with every flag name and alias, e.g. ``("--", "-")``
+        for ``--to`` and ``-t`` style flags. The first one is the primary prefix, used for help messages.
     delimiter: str
         The delimiter that separates a flag's argument from the flag's name. By default this is ``:``.
 
