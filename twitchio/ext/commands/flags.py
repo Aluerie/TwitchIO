@@ -208,7 +208,7 @@ def is_flag(obj: Any) -> TypeGuard[type[FlagConverter]]:
     return hasattr(obj, "__commands_is_flag__")
 
 
-def _validate_flag_name(name: str, forbidden: set[str]) -> None:
+def _validate_flag_name(name: str, *, prefix: str, delimiter: str) -> None:
     if not name:
         raise ValueError("flag names should not be empty")
 
@@ -217,8 +217,11 @@ def _validate_flag_name(name: str, forbidden: set[str]) -> None:
             raise ValueError(f"flag name {name!r} cannot have spaces")
         if ch == "\\":
             raise ValueError(f"flag name {name!r} cannot have backslashes")
-        if ch in forbidden:
-            raise ValueError(f"flag name {name!r} cannot have any of {forbidden!r} within them")
+
+    # Only the whole prefix or delimiter makes parsing ambiguous: with prefix "--", "--remove-only" is fine.
+    for forbidden in (prefix, delimiter):
+        if forbidden and forbidden in name:
+            raise ValueError(f"flag name {name!r} cannot have {forbidden!r} within it")
 
 
 def _get_flags(namespace: dict[str, Any], globals: dict[str, Any], locals: dict[str, Any]) -> dict[str, Flag]:
@@ -387,11 +390,10 @@ class FlagsMeta(type):
                 positional = flag
         attrs["__commands_flag_positional__"] = positional
 
-        forbidden = set(delimiter).union(prefix)
         for flag_name in flags:
-            _validate_flag_name(flag_name, forbidden)
+            _validate_flag_name(flag_name, prefix=prefix, delimiter=delimiter)
         for alias_name in aliases:
-            _validate_flag_name(alias_name, forbidden)
+            _validate_flag_name(alias_name, prefix=prefix, delimiter=delimiter)
 
         regex_flags = 0
         if case_insensitive:
