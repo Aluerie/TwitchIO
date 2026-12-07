@@ -98,3 +98,48 @@ def test_eventsub_duplicates_are_acknowledged(adapter_name: str) -> None:
     # A bad signature is rejected; its retry is processed; a duplicate is acknowledged without a body.
     assert [status for status, _ in statuses] == [400, 200, 204, 200]
     assert statuses[1][1] == "pong" and statuses[3][1] == "pong"
+
+
+@pytest.mark.parametrize("adapter_name", ["StarletteAdapter", "AiohttpAdapter"])
+def test_oauth_callback_handles_failed_validation(adapter_name: str) -> None:
+    from types import SimpleNamespace
+
+    from twitchio import HTTPException, web
+
+    dispatched: list[str] = []
+
+    async def user_access_token(*args: Any, **kwargs: Any) -> Any:
+        return SimpleNamespace(access_token="token")
+
+    async def validate_token(token: str) -> Any:
+        raise HTTPException("invalid", status=401, extra="invalid access token")
+
+    adapter = getattr(web, adapter_name)()
+    adapter.client = SimpleNamespace(  # type: ignore
+        _http=SimpleNamespace(user_access_token=user_access_token, validate_token=validate_token),
+        dispatch=lambda event, **_: dispatched.append(event),
+    )
+    adapter._pkces["state"] = None
+
+    if adapter_name == "StarletteAdapter":
+        from starlette.requests import Request
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/oauth/callback",
+            "query_string": b"code=abc&state=state",
+            "headers": [(b"host", b"localhost:4343")],
+            "scheme": "http",
+            "server": ("localhost", 4343),
+        }
+        request: Any = Request(scope)
+    else:
+        from aiohttp.test_utils import make_mocked_request
+
+        request = make_mocked_request("GET", "/oauth/callback?code=abc&state=state", headers={"Host": "localhost:4343"})
+
+    payload = asyncio.run(adapter.fetch_token(request))
+    assert payload.status == 401
+    assert isinstance(payload.exception, HTTPException)
+    assert dispatched == []

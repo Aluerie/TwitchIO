@@ -438,7 +438,13 @@ class StarletteAdapter(BaseAdapter[BT], Starlette):
             status: int = e.status
             return FetchTokenPayload(status=status, response=Response(status_code=status), exception=e)
 
-        validated: ValidateTokenPayload = await self.client._http.validate_token(resp.access_token)
+        try:
+            validated: ValidateTokenPayload = await self.client._http.validate_token(resp.access_token)
+        except HTTPException as e:
+            logger.error("Exception raised while validating the new Token in <%s>: %s", self.__class__.__qualname__, e)
+            status = e.status
+            return FetchTokenPayload(status=status, response=Response(status_code=status), exception=e)
+
         resp._user_id = validated.user_id
         resp._user_login = validated.login
 
