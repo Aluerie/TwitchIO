@@ -87,6 +87,12 @@ DT = TypeVar("DT")
 VT = TypeVar("VT")
 
 
+def _is_optional(annotation: Any) -> bool:
+    """Return whether an annotation is a Union that includes None, e.g. ``int | None``."""
+    is_union = isinstance(annotation, UnionType) or getattr(annotation, "__origin__", None) is Union
+    return is_union and type(None) in annotation.__args__
+
+
 def _type_name(obj: Any) -> str:
     """Readable name of a type or converter for error messages, e.g. ``int`` or ``UserConverter``."""
     if isinstance(obj, UnionType) or getattr(obj, "__origin__", None) is not None:
@@ -297,7 +303,7 @@ class Command(Generic[Component_T, P]):
 
             s = "<{}>"
 
-            if param.default is not param.empty:
+            if param.default is not param.empty or _is_optional(param.annotation):
                 s = "[{}]"
 
             if param.kind == param.KEYWORD_ONLY:
@@ -338,7 +344,7 @@ class Command(Generic[Component_T, P]):
         The format is described below:
 
         - ``<arg>`` is a required argument.
-        - ``[arg]`` is an optional argument.
+        - ``[arg]`` is an optional argument: it has a default or its annotation includes ``None``.
         - ``...arg`` is a consume-rest argument.
         - ``arg...`` is an argument list.
         - A :class:`~.commands.FlagConverter` parameter is shown as its flags, e.g. ``[text] [--to <to>] [--recreate]``.
@@ -608,7 +614,25 @@ class Command(Generic[Component_T, P]):
         if is_flag(annotation) and annotation._can_be_constructible():
             return await annotation._construct_default(context)
 
+        if _is_optional(annotation):
+            return None
+
         raise MissingRequiredArgument(param=param)
+
+    async def _convert_optional(
+        self, context: Context[BotT], param: inspect.Parameter, *, raw: str, start: int, has_next: bool
+    ) -> Any:
+        try:
+            return await self._do_conversion(context, param=param, raw=raw, annotation=param.annotation)
+        except BadArgument:
+            # With no later parameter to take the text, skipping would silently drop it, so raise instead.
+            if not has_next or not _is_optional(param.annotation):
+                raise
+
+        # An optional argument that fails to convert is skipped: it gets its default (or None),
+        # and the text is left for the next parameter.
+        context._view.index = start
+        return None if param.default is param.empty else param.default
 
     async def _parse_arguments(self, context: Context[BotT]) -> ...:
         context._view.skip_ws()
@@ -617,12 +641,19 @@ class Command(Generic[Component_T, P]):
         args: list[Any] = []
         kwargs = {}
 
-        for param in params:
+        for index, param in enumerate(params):
+            has_next = index < len(params) - 1
+
             if param.kind == param.KEYWORD_ONLY:
+                start = context._view.index
                 if raw := context._view.read_rest():
-                    result = await self._do_conversion(context, param=param, raw=raw, annotation=param.annotation)
-                    kwargs[param.name] = result
-                    break
+                    kwargs[param.name] = await self._convert_optional(
+                        context, param, raw=raw, start=start, has_next=has_next
+                    )
+                    if context._view.index != start:
+                        break
+
+                    continue
 
                 if param.default == param.empty:
                     kwargs[param.name] = await self._missing_argument_default(context, param)
@@ -646,12 +677,12 @@ class Command(Generic[Component_T, P]):
                 break
 
             elif param.kind in (param.POSITIONAL_OR_KEYWORD, param.POSITIONAL_ONLY):
+                start = context._view.index
                 raw = context._view.get_quoted_word()
                 context._view.skip_ws()
 
                 if raw:
-                    result = await self._do_conversion(context, param=param, raw=raw, annotation=param.annotation)
-                    args.append(result)
+                    args.append(await self._convert_optional(context, param, raw=raw, start=start, has_next=has_next))
                     continue
 
                 if param.default == param.empty:

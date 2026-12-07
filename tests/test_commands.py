@@ -409,3 +409,50 @@ def test_fetch_command_before_prepare_keeps_the_view() -> None:
         assert ctx._view is view
 
     asyncio.run(main())
+
+
+def test_optional_argument_falls_back_to_none() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, count: int | None, *, text: str) -> None: ...
+
+    assert parse(cmd, "3 hello there") == ([3], {"text": "hello there"})
+    assert parse(cmd, "hello there") == ([None], {"text": "hello there"})
+    assert cmd.signature == " [count] <...text>"
+
+
+def test_optional_argument_falls_back_to_its_default() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, count: int | None = 5, word: str = "x") -> None: ...
+
+    assert parse(cmd, "hi") == ([5, "hi"], {})
+    assert parse(cmd, "") == ([5, "x"], {})
+
+
+def test_missing_optional_argument_is_none() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, count: int | None) -> None: ...
+
+    assert parse(cmd, "") == ([None], {})
+
+
+def test_optional_last_argument_does_not_drop_text() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, *, count: int | None = None) -> None: ...
+
+    @commands.command()
+    async def cmd2(ctx: Any, count: int | None = None) -> None: ...
+
+    assert parse(cmd, "12") == ([], {"count": 12})
+    assert parse(cmd, "") == ([], {"count": None})
+    with pytest.raises(commands.BadArgument):
+        parse(cmd, "a b")
+    with pytest.raises(commands.BadArgument):
+        parse(cmd2, "a")
+
+
+def test_non_optional_union_still_raises() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, count: int | float) -> None: ...
+
+    with pytest.raises(commands.BadArgument):
+        parse(cmd, "abc")
