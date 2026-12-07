@@ -1130,7 +1130,7 @@ def command(
         An optional bool, indicating whether to run guards after argument parsing has completed.
         Defaults to ``False``, which means guards will be checked **before** command arguments are parsed and available.
     cooldowns_before_guards: bool
-        An optional bool, indicating whether to run cooldown guards after all other guards succeed.
+        An optional bool, indicating whether to run cooldown guards before all other guards.
         Defaults to ``False``, which means cooldowns will be checked **after** all guards have successfully completed.
     bypass_global_guards: bool
         An optional bool, indicating whether the command should bypass the :meth:`.Bot.global_guard`.
@@ -1222,7 +1222,7 @@ def reward_command(
         An optional bool, indicating whether to run guards after argument parsing has completed.
         Defaults to ``False``, which means guards will be checked **before** command arguments are parsed and available.
     cooldowns_before_guards: bool
-        An optional bool, indicating whether to run cooldown guards after all other guards succeed.
+        An optional bool, indicating whether to run cooldown guards before all other guards.
         Defaults to ``False``, which means cooldowns will be checked **after** all guards have successfully completed.
     bypass_global_guards: bool
         An optional bool, indicating whether the command should bypass the :meth:`.Bot.global_guard`.
@@ -1442,7 +1442,7 @@ class Group(Mixin[Component_T], Command[Component_T, P]):
             An optional bool, indicating whether to run guards after argument parsing has completed.
             Defaults to ``False``, which means guards will be checked **before** command arguments are parsed and available.
         cooldowns_before_guards: bool
-            An optional bool, indicating whether to run cooldown guards after all other guards succeed.
+            An optional bool, indicating whether to run cooldown guards before all other guards.
             Defaults to ``False``, which means cooldowns will be checked **after** all guards have successfully completed.
         bypass_global_guards: bool
             An optional bool, indicating whether the command should bypass the :func:`~twitchio.ext.commands.Bot.global_guard`.
