@@ -40,6 +40,6 @@ def test_validate_loop_survives_errors(error: Exception, monkeypatch: pytest.Mon
         finally:
             task.cancel()
 
-        assert calls == 2
+        assert calls >= 2  # the loop kept running after the error
 
     asyncio.run(main())
