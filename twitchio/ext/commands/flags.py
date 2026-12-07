@@ -669,18 +669,20 @@ class FlagConverter(metaclass=FlagsMeta):
         last_position = 0
         last_flag: Flag | None = None
 
-        if positional_flag is not None:
-            match = cls.__commands_flag_regex__.search(argument)
-            if match is not None:
-                begin, _ = match.span(0)
-                value = argument[:begin].strip()
-            else:
-                value = argument.strip()
-                last_position = len(argument)
+        first_match = cls.__commands_flag_regex__.search(argument)
+        if first_match is not None:
+            leading = argument[: first_match.start()].strip()
+        else:
+            leading = argument.strip()
+            last_position = len(argument)
 
-            if value:
+        if positional_flag is not None:
+            if leading:
                 name = positional_flag.name.casefold() if case_insensitive else positional_flag.name
-                result[name] = [value]
+                result[name] = [leading]
+        elif leading and not ignore_extra:
+            # Text before the first flag that no positional flag takes
+            raise TooManyArguments(f"Too many arguments passed to {cls.__name__}")
 
         for match in cls.__commands_flag_regex__.finditer(argument):
             begin, end = match.span(0)
@@ -693,7 +695,7 @@ class FlagConverter(metaclass=FlagsMeta):
 
             flag = flags.get(key)
             if last_position and last_flag is not None:
-                value = argument[last_position : begin - 1].lstrip()
+                value = argument[last_position:begin].strip()
                 if not value:
                     if not last_flag.switch:
                         raise MissingFlagArgument(last_flag)
@@ -716,9 +718,6 @@ class FlagConverter(metaclass=FlagsMeta):
 
             name = last_flag.name.casefold() if case_insensitive else last_flag.name
             result.setdefault(name, []).append(value)
-        elif value and not ignore_extra:
-            # Extra arguments that aren't flags
-            raise TooManyArguments(f"Too many arguments passed to {cls.__name__}")
 
         return result
 
