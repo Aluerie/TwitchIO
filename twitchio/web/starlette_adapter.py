@@ -252,7 +252,11 @@ class StarletteAdapter(BaseAdapter[BT], Starlette):
 
     async def _unhandled_route_error(self, request: Request, exc: Exception) -> Response:
         logger.error(
-            "Ignoring exception in <%s> route %s %s:", self.__class__.__qualname__, request.method, request.url.path, exc_info=exc
+            "Ignoring exception in <%s> route %s %s:",
+            self.__class__.__qualname__,
+            request.method,
+            request.url.path,
+            exc_info=exc,
         )
         return Response("Internal Server Error", status_code=500)
 
