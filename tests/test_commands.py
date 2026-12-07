@@ -49,3 +49,49 @@ def test_cooldown_takes_one_token_per_call(guards_after_parsing: bool) -> None:
 
     asyncio.run(main())
     assert len(calls) == 2
+
+
+class First(commands.Component):
+    @commands.command(aliases=["p"])
+    async def ping(self, ctx: Any) -> None: ...
+
+
+class Second(commands.Component):
+    @commands.command()
+    async def pong(self, ctx: Any) -> None: ...
+
+    @commands.command()
+    async def ping(self, ctx: Any) -> None: ...
+
+
+def make_bot() -> commands.Bot:
+    return commands.Bot(client_id="x", client_secret="y", bot_id="1", prefix="!")
+
+
+def test_failed_component_load_keeps_other_components_commands() -> None:
+    async def main() -> None:
+        bot = make_bot()
+        first = First()
+        await bot.add_component(first)
+
+        with pytest.raises(commands.ComponentLoadError):
+            await bot.add_component(Second())
+
+        ping = bot.get_command("ping")
+        assert ping is not None and ping.component is first
+        assert bot.get_command("p") is ping
+        assert bot.get_command("pong") is None
+        assert bot.get_component("Second") is None
+
+    asyncio.run(main())
+
+
+def test_remove_component_removes_its_commands() -> None:
+    async def main() -> None:
+        bot = make_bot()
+        await bot.add_component(First())
+        await bot.remove_component("First")
+        assert bot.get_command("ping") is None
+        assert bot.get_command("p") is None
+
+    asyncio.run(main())

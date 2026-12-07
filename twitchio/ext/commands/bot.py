@@ -278,9 +278,8 @@ class Bot(Mixin[Any], Client):
         await super().close(**options)
 
     def _cleanup_component(self, component: Component, /) -> None:
-        for command in component.__all_commands__.values():
-            self.remove_command(command.name)
-
+        # Only commands that belong to this component: when loading it failed because a command name was taken,
+        # the registered command with that name belongs to another component and must stay.
         for command in list(self.unique_commands):
             if command._injected is component:
                 self.remove_command(command.name)
