@@ -170,6 +170,8 @@ class Client:
 
         self._listeners: dict[str, set[Callable[..., Coroutine[Any, Any, None]]]] = defaultdict(set)
         self._wait_fors: dict[str, set[EventWaiter]] = defaultdict(set)
+        # asyncio keeps only weak references to tasks: hold the listener tasks until they finish.
+        self._dispatch_tasks: set[asyncio.Task[None]] = set()
 
         self._login_called: bool = False
         self._has_closed: bool = False
@@ -317,15 +319,16 @@ class Client:
             listeners.add(extra)
 
         logger.debug('Dispatching event: "%s" to %d listeners.', name, len(listeners))
-        _ = [asyncio.create_task(self._dispatch(listener, original=payload)) for listener in listeners]
+        for listener in listeners:
+            task = asyncio.create_task(self._dispatch(listener, original=payload))
+            self._dispatch_tasks.add(task)
+            task.add_done_callback(self._dispatch_tasks.discard)
 
-        waits: set[asyncio.Task[None]] = set()
         for waiter in self._wait_fors[name]:
             coro = waiter(payload) if payload else waiter()
             task = asyncio.create_task(coro, name=f'TwitchIO:Client.wait_for: "{name}"')
-
-            task.add_done_callback(waits.discard)
-            waits.add(task)
+            self._dispatch_tasks.add(task)
+            task.add_done_callback(self._dispatch_tasks.discard)
 
     def safe_dispatch(self, name: str, *, payload: Any | None = None) -> None:
         """Method to dispatch a custom :ref:`event <Event Ref>`.
