@@ -192,3 +192,27 @@ def test_literal_tries_every_choice() -> None:
 
     assert parse(cmd, "1")[0] == [1]
     assert parse(cmd, "a")[0] == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("it’s fine", ["it’s", "fine"]),
+        ("don't stop", ["don't", "stop"]),
+        ('"quoted words" next', ["quoted words", "next"]),
+        ("«guillemets ok» x", ["guillemets ok", "x"]),
+    ],
+)
+def test_quotes_inside_words(raw: str, expected: list[str]) -> None:
+    @commands.command()
+    async def cmd(ctx: Any, first: str, second: str) -> None: ...
+
+    assert parse(cmd, raw)[0] == expected
+
+
+def test_unclosed_quote_still_raises() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, first: str) -> None: ...
+
+    with pytest.raises(commands.ExpectedClosingQuoteError):
+        parse(cmd, '"unclosed')

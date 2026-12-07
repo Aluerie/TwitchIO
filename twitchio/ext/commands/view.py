@@ -24,7 +24,7 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from .exceptions import ExpectedClosingQuoteError, InvalidEndOfQuotedStringError, UnexpectedQuoteError
+from .exceptions import ExpectedClosingQuoteError, InvalidEndOfQuotedStringError
 
 
 # map from opening quotes to closing quotes
@@ -175,9 +175,8 @@ class StringView:
                     result.append(current)
                 continue
 
-            if not is_quoted and current in _all_quotes:
-                # we aren't quoted
-                raise UnexpectedQuoteError(current)
+            # A quote inside an unquoted word is part of the word: phone keyboards type the apostrophe in
+            # "it's" or "don't" as U+2019, which is also a closing quote mark.
 
             # closing quote
             if is_quoted and current == close_quote:

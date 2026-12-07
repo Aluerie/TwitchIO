@@ -119,6 +119,12 @@ class ArgumentError(InputError):
 
 
 class UnexpectedQuoteError(ArgumentError):
+    """Exception for a quote mark inside a non-quoted argument.
+
+    The argument parser no longer raises it: a quote inside a word, e.g. a U+2019 apostrophe, is part of the word.
+    The class is kept so that existing ``except`` clauses still work.
+    """
+
     def __init__(self, quote: str) -> None:
         self.quote: str = quote
         super().__init__(f"Unexpected quote mark, {quote!r}, in non-quoted string")
