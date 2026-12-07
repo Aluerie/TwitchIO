@@ -393,7 +393,23 @@ class FlagsMeta(type):
         # The first prefix is the primary one, e.g. for help messages.
         attrs["__commands_flag_prefix__"] = prefixes[0]
 
-        for flag_name, flag in _get_flags(attrs, global_ns, local_ns).items():
+        own_flags = _get_flags(attrs, global_ns, local_ns)
+
+        # A flag with the same name or attribute as an inherited one overrides it.
+        for key, inherited in list(flags.items()):
+            if any(own.name == inherited.name or own.attribute == inherited.attribute for own in own_flags.values()):
+                del flags[key]
+                aliases = {alias: target for alias, target in aliases.items() if target != key}
+
+        def fold(name: str) -> str:
+            return name.casefold() if case_insensitive else name
+
+        taken = {fold(name) for name in flags} | {fold(alias) for alias in aliases}
+        for flag_name, flag in own_flags.items():
+            for name in (flag_name, *flag.aliases):
+                if fold(name) in taken:
+                    raise TypeError(f"{flag_name!r} flag name or alias {name!r} conflicts with an inherited flag.")
+
             flags[flag_name] = flag
             aliases.update(dict.fromkeys(flag.aliases, flag_name))
 
