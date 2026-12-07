@@ -153,3 +153,18 @@ def test_inherited_flag_override() -> None:
     assert SameName.get_flags()["reason"].annotation is int
     assert set(SameAttribute.get_flags()) == {"why"}
     assert SameAttribute.parse_flags("r: x") == {"why": ["x"]}
+
+
+def test_class_keeps_its_name() -> None:
+    class Named(commands.FlagConverter, prefix="--", delimiter=" "):
+        first: str = commands.flag(aliases=["f"], default="")
+        last: int = 0
+
+    class Child(Named):
+        extra: bool = False
+
+    assert Named.__name__ == "Named"
+    assert Child.__name__ == "Child"
+    with pytest.raises(commands.TooManyArguments, match="Named"):
+        Named.parse_flags("junk --last 1", ignore_extra=False)
+    assert Space.__name__ == "Space"

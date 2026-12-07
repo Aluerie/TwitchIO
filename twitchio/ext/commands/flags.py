@@ -406,9 +406,10 @@ class FlagsMeta(type):
 
         taken = {fold(name) for name in flags} | {fold(alias) for alias in aliases}
         for flag_name, flag in own_flags.items():
-            for name in (flag_name, *flag.aliases):
-                if fold(name) in taken:
-                    raise TypeError(f"{flag_name!r} flag name or alias {name!r} conflicts with an inherited flag.")
+            # Not ``name``: that is the class name, passed to type.__new__ below.
+            for flag_or_alias in (flag_name, *flag.aliases):
+                if fold(flag_or_alias) in taken:
+                    raise TypeError(f"{flag_name!r} flag name or alias {flag_or_alias!r} conflicts with an inherited flag.")
 
             flags[flag_name] = flag
             aliases.update(dict.fromkeys(flag.aliases, flag_name))
