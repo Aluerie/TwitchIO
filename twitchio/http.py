@@ -1042,7 +1042,7 @@ class HTTPClient:
             "broadcaster_id": broadcaster_id,
             "reward_id": reward_id,
             "sort": sort,
-            "First": first,
+            "first": first,
         }
         if ids is None and status is None:
             raise ValueError("You must provide at least a status if not providing any ids.")
