@@ -222,6 +222,7 @@ $RECYCLE.BIN/
 testing.py
 testing/
 test*.py
+!tests/test_*.py
 
 # So we don't accidentally commit tokens while testing...
 .tio.tokens.json
