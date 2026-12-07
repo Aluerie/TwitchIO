@@ -308,7 +308,10 @@ class ManagedHTTPClient(OAuth):
                     await self._refresh_token(user_id, refresh)
                     continue
 
-                self._tokens[user_id]["last_validated"] = datetime.datetime.now().isoformat()
+                # The token may have been removed or replaced while validating.
+                current: TokenMappingData | None = self._tokens.get(user_id)
+                if current is not None and current["token"] == token:
+                    current["last_validated"] = datetime.datetime.now().isoformat()
 
     async def __validate_loop(self) -> None:
         logger.debug("Started the token validation loop on %r.", self)
@@ -316,12 +319,16 @@ class ManagedHTTPClient(OAuth):
         while True:
             try:
                 await self._revalidate_all()
-            except (ConnectionError, aiohttp.ClientConnectorError, HTTPException) as e:
+            except (OSError, aiohttp.ClientError, HTTPException) as e:
+                # OSError covers ConnectionError and TimeoutError; ClientError covers every aiohttp failure.
                 wait: float = self._backoff.calculate()
                 logger.debug("Unable to reach Twitch to revalidate tokens: %s. Retrying in %s's", e, wait)
 
                 await asyncio.sleep(wait)
                 continue
+            except Exception as e:
+                # Never let the loop die: without it tokens are only refreshed after a request fails.
+                logger.error("Unexpected error while revalidating tokens on %r. Retrying in 60s.", self, exc_info=e)
 
             await asyncio.sleep(60)
 
