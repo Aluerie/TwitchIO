@@ -46,6 +46,11 @@ __all__ = ("Component",)
 CoroC: TypeAlias = Coroutine[Any, Any, bool]
 
 
+def _unwrap_property(obj: Any) -> Any:
+    """Return the getter of a property, or the object itself if it is not a property."""
+    return obj.fget if isinstance(obj, property) else obj
+
+
 class _MetaComponent:
     __component_name__: str
     __component_extras__: dict[Any, Any]
@@ -56,8 +61,9 @@ class _MetaComponent:
 
     @classmethod
     def _component_special(cls, obj: Any) -> Any:
-        setattr(obj, "__component_special__", True)
-        cls.__component_specials__.append(obj.__name__)
+        func: Any = _unwrap_property(obj)
+        setattr(func, "__component_special__", True)
+        cls.__component_specials__.append(func.__name__)
 
         return obj
 
@@ -75,16 +81,23 @@ class _MetaComponent:
             self.__component_name__ = cls.__qualname__
 
         commands: dict[str, Command[Any, ...]] = {}
-        listeners: dict[str, list[Callable[..., Coroutine[Any, Any, None]]]] = {}
-        guards: list[Callable[..., bool] | Callable[..., CoroC]] = []
+        # Keyed by attribute name, so a subclass overriding a listener or guard replaces it instead of adding a second one.
+        listener_members: dict[str, Any] = {}
+        guard_members: dict[str, Callable[..., bool] | Callable[..., CoroC]] = {}
 
         no_special: str = 'Commands, listeners and guards must not start with special name "component_" in components:'
         no_over: str = 'The special method "{}" can not be overriden in components.'
 
         for base in reversed(cls.__mro__):
-            for name, member in base.__dict__.items():
-                if name in self.__component_specials__ and not hasattr(member, "__component_special__"):
+            members: dict[str, Any] = dict(base.__dict__)
+            for name, member in members.items():
+                special: Any = _unwrap_property(member)
+                if name in self.__component_specials__ and not hasattr(special, "__component_special__"):
                     raise TypeError(no_over.format(name))
+
+                # A plain attribute overriding a listener or guard of a base class removes it.
+                listener_members.pop(name, None)
+                guard_members.pop(name, None)
 
                 if isinstance(member, Command):
                     if name.startswith("component_"):
@@ -100,13 +113,7 @@ class _MetaComponent:
                     if name.startswith("component_"):
                         raise TypeError(f'{no_special} "{member.__qualname__}" is invalid.')
 
-                    # Need to inject the component into the listener...
-                    injected = partial(member, self)
-
-                    try:
-                        listeners[member.__listener_name__].append(injected)
-                    except KeyError:
-                        listeners[member.__listener_name__] = [injected]
+                    listener_members[name] = member
 
                 elif hasattr(member, "__component_guard__"):
                     if not member.__component_guard__:
@@ -115,7 +122,14 @@ class _MetaComponent:
                     if name.startswith("component_"):
                         raise TypeError(f'{no_special} "{member.__qualname__}" is invalid.')
 
-                    guards.append(member)
+                    guard_members[name] = member
+
+        listeners: dict[str, list[Callable[..., Coroutine[Any, Any, None]]]] = {}
+        for member in listener_members.values():
+            # Need to inject the component into the listener...
+            listeners.setdefault(member.__listener_name__, []).append(partial(member, self))
+
+        guards: list[Callable[..., bool] | Callable[..., CoroC]] = list(guard_members.values())
 
         cls.__all_commands__ = commands
         cls.__all_listeners__ = listeners
@@ -139,7 +153,7 @@ class Component(_MetaComponent):
     :meth:`.commands.Bot.remove_component`.
 
     There are two built-in methods of components that aid in doing any setup or teardown, when they are added and removed
-    respectfully.
+    respectively.
 
     - :meth:`~.component_load`
 
@@ -167,7 +181,7 @@ class Component(_MetaComponent):
     - :meth:`~.guard`
 
 
-    Commands can beed added to Components with their respected decorators, and don't need to be added to the bot, as they
+    Commands can be added to Components with their respective decorators, and don't need to be added to the bot, as they
     will be added when you add the component.
 
     - ``@commands.command()``
@@ -177,9 +191,7 @@ class Component(_MetaComponent):
 
     .. note::
 
-        This version of TwitchIO has not yet implemented the ``modules`` implementation of ``commands.ext``.
-        This part of ``commands.ext`` will allow you to easily load and unload separate python files that could contain
-        components.
+        Components are usually added in a module's ``setup`` coroutine, see :meth:`.commands.Bot.load_module`.
 
     .. important::
 
@@ -203,7 +215,7 @@ class Component(_MetaComponent):
 
             # Some simple commands...
             @commands.command()
-            async def hi(self, ctx: commands.Command) -> None:
+            async def hi(self, ctx: commands.Context) -> None:
                 await ctx.send(f"Hello {ctx.chatter.mention}!")
 
             @commands.command()
@@ -216,7 +228,7 @@ class Component(_MetaComponent):
                 print(f"Received Message in component: {message.content}")
 
             # An example of a before invoke hook that is executed directly before any command in this component...
-            async def component_before_invoke(self, ctx: commands.Command) -> None:
+            async def component_before_invoke(self, ctx: commands.Context) -> None:
                 print(f"Processing command in component '{self.name}'.")
     """
 
@@ -269,11 +281,13 @@ class Component(_MetaComponent):
         """
 
     async def component_after_invoke(self, ctx: Context[BotT]) -> None:
-        """Hook called after a :class:`~.commands.Command` has successfully invoked in this Component.
+        """Hook called after a :class:`~.commands.Command` in this Component is invoked.
 
-        Similar to :meth:`~.commands.Bot.after_invoke` but only applies to commands in this Component.
+        Similar to :meth:`~.commands.Bot.after_invoke` but only applies to commands in this Component. Like it, this hook
+        is also called when the command fails, as long as its arguments were parsed and its guards passed.
         """
 
+    @property
     @_MetaComponent._component_special
     def extras(self) -> MappingProxyType[Any, Any]:
         """Property returning a :class:`types.MappingProxyType` of the extras applied to every command in this Component.
@@ -282,6 +296,7 @@ class Component(_MetaComponent):
         """
         return MappingProxyType(self.__component_extras__)
 
+    @property
     @_MetaComponent._component_special
     def guards(self) -> list[Callable[..., bool] | Callable[..., CoroC]]:
         """Property returning the guards applied to every command in this Component.

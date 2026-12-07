@@ -334,9 +334,9 @@ class Context(Generic[BotT]):
                 msg = f'Command prefix in iterable or iterable returned from coroutine must be "str", not: {type(prefix)}'
                 raise PrefixError(msg)
 
-            if text.startswith(prefix):
+            # The longest matching prefix wins, so "!!" isn't shadowed by "!" whatever their order.
+            if text.startswith(prefix) and len(prefix) > len(self._prefix or ""):
                 self._prefix = prefix
-                return
 
     async def _get_prefix(self) -> None:
         assert isinstance(self._payload, ChatMessage)
@@ -405,10 +405,17 @@ class Context(Generic[BotT]):
             The :class:`twitchio.ext.commands.Command` or :class:`twitchio.ext.commands.RewardCommand` if found alongside
             a valid prefix, otherwise ``None``.
         """
+        if self._prepare_called:
+            return self._command
+
+        # Preparing replaces the string view; keep the current one so arguments still parse after this call.
+        view, invoked_with = self._view, self._invoked_with
         try:
             await self._prepare(reset=True)
         except PrefixError:
             return
+        finally:
+            self._view, self._invoked_with = view, invoked_with
 
         return self._command
 
@@ -621,7 +628,7 @@ class Context(Generic[BotT]):
         invoked = self.invoked_with
 
         try:
-            code = langcode or translator.get_langcode(self, invoked.lower()) if invoked else None
+            code = langcode or (translator.get_langcode(self, invoked.lower()) if invoked else None)
         except Exception as e:
             raise TranslatorError(f"An exception occurred fetching a language code for '{invoked}'.", original=e) from e
 
@@ -749,7 +756,7 @@ class Context(Generic[BotT]):
         invoked = self.invoked_with
 
         try:
-            code = langcode or translator.get_langcode(self, invoked.lower()) if invoked else None
+            code = langcode or (translator.get_langcode(self, invoked.lower()) if invoked else None)
         except Exception as e:
             raise TranslatorError(f"An exception occurred fetching a language code for '{invoked}'.", original=e) from e
 

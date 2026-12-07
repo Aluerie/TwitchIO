@@ -87,6 +87,15 @@ DT = TypeVar("DT")
 VT = TypeVar("VT")
 
 
+def _type_name(obj: Any) -> str:
+    """Readable name of a type or converter for error messages, e.g. ``int`` or ``UserConverter``."""
+    if isinstance(obj, UnionType) or getattr(obj, "__origin__", None) is not None:
+        return str(obj).removeprefix("typing.")  # E.g. Literal['a', 'b']
+
+    name = getattr(obj, "__name__", None)
+    return name if isinstance(name, str) else type(obj).__name__
+
+
 def get_signature_parameters(
     function: Callable[..., Any],
     globalns: dict[str, Any],
@@ -127,6 +136,22 @@ def get_signature_parameters(
         params[name] = parameter.replace(annotation=annotation)
 
     return params
+
+
+def _flags_signature(converter: Any) -> str:
+    """Signature of a FlagConverter's flags, e.g. ``<text> [--to <to>] [--recreate]``."""
+    prefix: str = converter.__commands_flag_prefix__
+    delimiter: str = converter.__commands_flag_delimiter__
+    parts: list[str] = []
+    for flag in converter.get_flags().values():
+        if flag.positional:
+            parts.insert(0, f"<{flag.name}>" if flag.required else f"[{flag.name}]")
+            continue
+
+        text = f"{prefix}{flag.name}" if flag.switch and prefix else f"{prefix}{flag.name}{delimiter}<{flag.name}>"
+        parts.append(text if flag.required and not flag.switch else f"[{text}]")
+
+    return " ".join(parts)
 
 
 class ContextType(enum.Enum):
@@ -265,6 +290,11 @@ class Command(Generic[Component_T, P]):
 
         help_sig = ""
         for name, param in params.items():
+            if is_flag(param.annotation):
+                if flags := _flags_signature(param.annotation):
+                    help_sig += f" {flags}"
+                continue
+
             s = "<{}>"
 
             if param.default is not param.empty:
@@ -276,7 +306,7 @@ class Command(Generic[Component_T, P]):
             elif param.kind == param.VAR_POSITIONAL:
                 s = s.format(f"{name}...")
 
-            elif param.kind == param.POSITIONAL_OR_KEYWORD:
+            elif param.kind in (param.POSITIONAL_OR_KEYWORD, param.POSITIONAL_ONLY):
                 s = s.format(f"{name}")
 
             help_sig += f" {s}"
@@ -311,6 +341,7 @@ class Command(Generic[Component_T, P]):
         - ``[arg]`` is an optional argument.
         - ``...arg`` is a consume-rest argument.
         - ``arg...`` is an argument list.
+        - A :class:`~.commands.FlagConverter` parameter is shown as its flags, e.g. ``[text] [--to <to>] [--recreate]``.
 
         Example
         -------
@@ -512,8 +543,9 @@ class Command(Generic[Component_T, P]):
                 break
 
             if result is MISSING:
+                pretty = ", ".join(_type_name(c) for c in converters)
                 raise BadArgument(
-                    f'Failed to convert argument "{name}" with any converter from Union: {converters}.',
+                    f'Failed to convert argument "{name}" with any converter from Union: {pretty}.',
                     name=name,
                     value=raw,
                 )
@@ -536,7 +568,8 @@ class Command(Generic[Component_T, P]):
             try:
                 result = base(raw)
             except Exception as e:
-                raise BadArgument(f'Failed to convert "{name}" to {base}', name=name, value=raw) from e
+                target = _type_name(str if annotation is param.empty else annotation)
+                raise BadArgument(f'Failed to convert "{name}" to {target}', name=name, value=raw) from e
 
             return result
 
@@ -553,10 +586,10 @@ class Command(Generic[Component_T, P]):
         except CommandError:
             raise
         except Exception as e:
-            raise BadArgument(f'Failed to convert "{name}" to {type(converter)}', name=name, value=raw) from e
+            raise BadArgument(f'Failed to convert "{name}" to {_type_name(converter)}', name=name, value=raw) from e
 
         if result is MISSING:
-            raise BadArgument(f'Failed to convert "{name}" to {type(converter)}', name=name, value=raw)
+            raise BadArgument(f'Failed to convert "{name}" to {_type_name(converter)}', name=name, value=raw)
 
         if not asyncio.iscoroutine(result):
             return result
@@ -566,7 +599,7 @@ class Command(Generic[Component_T, P]):
         except CommandError:
             raise
         except Exception as e:
-            raise BadArgument(f'Failed to convert "{name}" to {type(converter)}', name=name, value=raw) from e
+            raise BadArgument(f'Failed to convert "{name}" to {_type_name(converter)}', name=name, value=raw) from e
 
         return result
 
@@ -612,7 +645,7 @@ class Command(Generic[Component_T, P]):
                 args.extend(packed)
                 break
 
-            elif param.kind == param.POSITIONAL_OR_KEYWORD:
+            elif param.kind in (param.POSITIONAL_OR_KEYWORD, param.POSITIONAL_ONLY):
                 raw = context._view.get_quoted_word()
                 context._view.skip_ws()
 
@@ -722,7 +755,8 @@ class Command(Generic[Component_T, P]):
 
         try:
             args, kwargs = await self._parse_arguments(context)
-        except (ConversionError, MissingRequiredArgument):
+        except CommandError:
+            # E.g. ExpectedClosingQuoteError or TooManyArguments: keep the specific error for handlers.
             raise
         except Exception as e:
             raise ConversionError("An unknown error occurred converting arguments.") from e
@@ -1392,6 +1426,9 @@ class Group(Mixin[Component_T], Command[Component_T, P]):
             return await self._invoke(context)
         except CommandError as e:
             await self._dispatch_error(context, e)
+        except Exception as e:
+            # E.g. a cooldown key function that raised: dispatch it like Command.invoke instead of escaping.
+            await self._dispatch_error(context, CommandInvokeError(str(e), original=e))
 
     def command(
         self,
@@ -1583,8 +1620,8 @@ def guard(predicate: Callable[..., bool] | Callable[..., CoroC]) -> Any:
 
     .. note::
 
-        Guards are checked and ran **after** all command arguments have been parsed and converted, but **before** any
-        ``before_invoke`` hooks are ran.
+        By default guards run **before** command arguments are parsed and converted. Pass ``guards_after_parsing=True``
+        to :func:`~.commands.command` to run them after. Either way they run **before** any ``before_invoke`` hooks.
 
     It is easy to create simple decorator guards for your commands, see the examples below.
 

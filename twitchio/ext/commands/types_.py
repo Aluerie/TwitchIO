@@ -49,6 +49,8 @@ class CommandOptions(TypedDict, total=False):
     extras: dict[Any, Any]
     guards_after_parsing: bool
     cooldowns_before_guards: bool
+    bypass_global_guards: bool
+    parent: Any
 
 
 class ComponentOptions(TypedDict, total=False):

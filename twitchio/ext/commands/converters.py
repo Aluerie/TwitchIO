@@ -123,13 +123,10 @@ class UserConverter(Converter[User]):
         msg: str = 'Failed to convert "{}" to User. A User with the ID or login could not be found.'
 
         if arg.startswith("@"):
+            # A mention is always a login, never an ID.
             arg = arg.removeprefix("@")
             users = await client.fetch_users(logins=[arg])
-
-            if not users:
-                raise BadArgument(msg.format(arg), value=arg)
-
-        if arg.isdigit():
+        elif arg.isdigit():
             users = await client.fetch_users(logins=[arg], ids=[arg])
         else:
             users = await client.fetch_users(logins=[arg])

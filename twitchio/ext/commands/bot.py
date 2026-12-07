@@ -628,8 +628,8 @@ class Bot(Mixin[Any], Client):
         else:
             try:
                 await func(self)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error('Ignoring exception in the teardown of module "%s".', name, exc_info=e)
         finally:
             self.__modules.pop(name, None)
             sys.modules.pop(name, None)

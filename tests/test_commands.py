@@ -216,3 +216,196 @@ def test_unclosed_quote_still_raises() -> None:
 
     with pytest.raises(commands.ExpectedClosingQuoteError):
         parse(cmd, '"unclosed')
+
+
+# Commands extension review
+
+
+def test_positional_only_parameters_are_parsed() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, a: int, /, b: str) -> None: ...
+
+    assert parse(cmd, "1 two") == ([1, "two"], {})
+    assert cmd.signature == " <a> <b>"
+
+
+class Shout(commands.Converter[str]):
+    async def convert(self, ctx: Any, arg: str) -> str:
+        raise ValueError("no")
+
+
+@pytest.mark.parametrize(
+    ("annotation", "raw", "name"),
+    [(int, "x", "int"), (Shout, "x", "Shout"), (int | float, "x", "int, float")],
+)
+def test_conversion_errors_name_the_type(annotation: Any, raw: str, name: str) -> None:
+    async def cmd(ctx: Any, value: Any) -> None: ...
+
+    cmd.__annotations__["value"] = annotation
+    command = commands.Command(cmd, name="cmd")
+    with pytest.raises(commands.BadArgument, match=name) as info:
+        parse(command, raw)
+    assert "<class" not in str(info.value)
+    assert info.value.name == "value"
+
+
+def test_parsing_errors_keep_their_type() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, value: str) -> None: ...
+
+    with pytest.raises(commands.ExpectedClosingQuoteError):
+        asyncio.run(cmd._invoke(FakeCtx(cmd, '"unclosed')))
+
+
+def test_group_dispatches_non_command_errors() -> None:
+    def broken_key(ctx: Any) -> Any:
+        raise RuntimeError("bad key")
+
+    @commands.cooldown(rate=1, per=10, key=broken_key)
+    @commands.group()
+    async def grp(ctx: Any) -> None: ...
+
+    @grp.command()
+    async def sub(ctx: Any) -> None: ...
+
+    ctx = DispatchingCtx(grp, "sub")
+    ctx._invoked_with = "grp"
+    asyncio.run(grp.invoke(ctx))
+    assert ctx._failed is True
+    assert ctx.dispatched == ["command_error"]
+
+
+class SignatureFlags(commands.FlagConverter, prefix="--", delimiter=" "):
+    text: str = commands.flag(positional=True, default="")
+    to: str = "en"
+    name: str
+    recreate: bool = False
+
+
+def test_signature_shows_flags() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, first: int, *, flags: SignatureFlags) -> None: ...
+
+    assert cmd.signature == " <first> [text] [--to <to>] --name <name> [--recreate]"
+
+
+def test_awaitable_cooldown_key() -> None:
+    class AsyncKey:
+        async def __call__(self, ctx: Any) -> str:
+            return "same"
+
+    bucket = commands.Bucket.from_cooldown(base=commands.Cooldown, key=AsyncKey(), rate=1, per=60)
+
+    async def main() -> None:
+        assert await bucket.update(None) is None
+        assert await bucket.update(None) is not None  # The second call with the same key is limited
+
+    asyncio.run(main())
+
+
+def test_user_converter_fetches_a_mention_once() -> None:
+    calls: list[dict[str, Any]] = []
+    user = SimpleNamespace(id="1", name="alice")
+
+    async def fetch_users(**kwargs: Any) -> list[Any]:
+        calls.append(kwargs)
+        return [user]
+
+    ctx = SimpleNamespace(bot=SimpleNamespace(fetch_users=fetch_users))
+    assert asyncio.run(commands.UserConverter().convert(ctx, "@Alice")) is user  # type: ignore
+    assert calls == [{"logins": ["alice"]}]
+
+
+# Components
+
+
+class BaseComponent(commands.Component, extras={"a": 1}):
+    @commands.Component.listener()
+    async def event_message(self, payload: Any) -> None: ...
+
+    @commands.Component.guard()
+    def check(self, ctx: Any) -> bool:
+        return True
+
+
+class ChildComponent(BaseComponent):
+    @commands.Component.listener()
+    async def event_message(self, payload: Any) -> None: ...
+
+    @commands.Component.guard()
+    def check(self, ctx: Any) -> bool:
+        return False
+
+
+def test_overridden_listener_and_guard_replace_the_base_ones() -> None:
+    child = ChildComponent()
+    (listener,) = child.__all_listeners__["event_message"]
+    assert listener.func is ChildComponent.event_message  # type: ignore
+    assert child.__all_guards__ == [ChildComponent.check]
+    assert len(BaseComponent().__all_listeners__["event_message"]) == 1
+
+
+def test_component_extras_and_guards_are_properties() -> None:
+    component = BaseComponent()
+    assert component.extras == {"a": 1}
+    assert component.guards == [BaseComponent.check]
+
+
+def test_component_special_names_still_protected() -> None:
+    class Bad(commands.Component):
+        def extras(self) -> Any: ...
+
+    with pytest.raises(TypeError):
+        Bad()
+
+
+# Context
+
+
+def make_message(text: str) -> Any:
+    from twitchio.models.eventsub_ import ChatMessage
+
+    message = ChatMessage.__new__(ChatMessage)
+    message.text = text
+    message.reply = None
+    return message
+
+
+def make_context(text: str, prefix: Any, command: Any = None) -> commands.Context[Any]:
+    bot = SimpleNamespace(_get_prefix=prefix, _commands={} if command is None else {command.name: command})
+    return commands.Context(make_message(text), bot=bot)  # type: ignore
+
+
+@pytest.mark.parametrize("prefixes", [("!", "!!"), ("!!", "!")])
+def test_longest_prefix_wins(prefixes: tuple[str, ...]) -> None:
+    ctx = make_context("!!cmd", prefixes)
+    asyncio.run(ctx.prepare())
+    assert ctx.prefix == "!!"
+
+
+def test_fetch_command_keeps_the_view() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, value: str) -> None: ...
+
+    ctx = make_context("!cmd hello", "!", cmd)
+
+    async def main() -> None:
+        await ctx.prepare()
+        assert await ctx.fetch_command() is cmd
+        assert (await cmd._parse_arguments(ctx))[0] == ["hello"]
+
+    asyncio.run(main())
+
+
+def test_fetch_command_before_prepare_keeps_the_view() -> None:
+    @commands.command()
+    async def cmd(ctx: Any, value: str) -> None: ...
+
+    ctx = make_context("!cmd hello", "!", cmd)
+
+    async def main() -> None:
+        view = ctx._view
+        assert await ctx.fetch_command() is cmd
+        assert ctx._view is view
+
+    asyncio.run(main())

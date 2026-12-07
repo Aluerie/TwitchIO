@@ -310,10 +310,10 @@ class Bucket(Generic[PT]):
             del self._cache[key]
 
     async def get_key(self, payload: PT) -> Hashable:
-        if inspect.iscoroutinefunction(self._key):
-            key = await self._key(payload)  # type: ignore
-        else:
-            key = self._key(payload)  # type: ignore
+        key = self._key(payload)  # type: ignore
+        # Await any awaitable, not only coroutine functions: e.g. an object with ``async def __call__``.
+        if inspect.isawaitable(key):
+            key = await key
 
         return key
 
