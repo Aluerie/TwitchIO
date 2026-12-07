@@ -346,17 +346,20 @@ class StarletteAdapter(BaseAdapter[BT], Starlette):
         if not msg_id or not timestamp:
             return Response("Bad Request. Invalid Message-ID or Message-Timestamp.", status_code=400)
 
-        if msg_id in self._responded:
-            return Response("Previously responded to Message.", status_code=400)
-
-        self._responded.append(msg_id)
-
         try:
             resp: bytes = await verify_message(request=request, secret=self._eventsub_secret)
         except ValueError:
             return Response("Challenge Failed. Failed to verify the integrity of the message.", status_code=400)
         except Exception as e:
             return Response(f"Challenge Failed. Failed to verify the integrity of the message: {e}", status_code=400)
+
+        # Twitch may deliver a message more than once. Acknowledge a duplicate without dispatching it again:
+        # an error response counts as a failed delivery, and too many failures revoke the subscription.
+        # Only verified messages are recorded, so a retry of a message that failed verification is processed.
+        if msg_id in self._responded:
+            return Response(status_code=204)
+
+        self._responded.append(msg_id)
 
         data: Any = _from_json(resp)  # type: ignore
         sent: datetime.datetime = parse_timestamp(timestamp)

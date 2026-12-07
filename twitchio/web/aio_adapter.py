@@ -284,17 +284,20 @@ class AiohttpAdapter(BaseAdapter[BT], web.Application):
         if not msg_id or not timestamp:
             return web.Response(text="Bad Request. Invalid Message-ID or Message-Timestamp.", status=400)
 
-        if msg_id in self._responded:
-            return web.Response(text="Previously responded to Message.", status=400)
-
-        self._responded.append(msg_id)
-
         try:
             resp: bytes = await verify_message(request=request, secret=self._eventsub_secret)
         except ValueError:
             return web.Response(text="Challenge Failed. Failed to verify the integrity of the message.", status=400)
         except Exception as e:
             return web.Response(text=f"Challenge Failed. Failed to verify the integrity of the message: {e}", status=400)
+
+        # Twitch may deliver a message more than once. Acknowledge a duplicate without dispatching it again:
+        # an error response counts as a failed delivery, and too many failures revoke the subscription.
+        # Only verified messages are recorded, so a retry of a message that failed verification is processed.
+        if msg_id in self._responded:
+            return web.Response(status=204)
+
+        self._responded.append(msg_id)
 
         data: Any = _from_json(resp)  # type: ignore
         sent: datetime.datetime = parse_timestamp(timestamp)

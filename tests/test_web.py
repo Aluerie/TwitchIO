@@ -53,3 +53,48 @@ def test_starlette_logs_route_errors(caplog: pytest.LogCaptureFixture) -> None:
     assert status == 500
     errors = [r for r in caplog.records if r.levelno == logging.ERROR and r.exc_info]
     assert errors and "route exploded" in str(errors[0].exc_info[1])  # type: ignore
+
+
+def signed_headers(secret: str, msg_id: str, body: bytes, *, valid: bool = True) -> dict[str, str]:
+    import datetime
+    import hashlib
+    import hmac
+
+    timestamp = datetime.datetime.now(tz=datetime.UTC).isoformat()
+    digest = hmac.new(secret.encode(), f"{msg_id}{timestamp}{body.decode()}".encode(), hashlib.sha256).hexdigest()
+    return {
+        "Twitch-Eventsub-Message-Type": "webhook_callback_verification",
+        "Twitch-Eventsub-Message-Id": msg_id,
+        "Twitch-Eventsub-Message-Timestamp": timestamp,
+        "Twitch-Eventsub-Message-Signature": f"sha256={digest if valid else '0' * 64}",
+        "Content-Type": "application/json",
+    }
+
+
+@pytest.mark.parametrize("adapter_name", ["StarletteAdapter", "AiohttpAdapter"])
+def test_eventsub_duplicates_are_acknowledged(adapter_name: str) -> None:
+    from twitchio import web
+
+    secret = "0123456789abcdef"
+    body = b'{"challenge": "pong", "subscription": {}}'
+
+    async def main() -> list[tuple[int, str]]:
+        port = free_port()
+        adapter = getattr(web, adapter_name)(port=port, eventsub_secret=secret)
+        await started(adapter, port)
+        url = f"http://localhost:{port}/callback"
+        results: list[tuple[int, str]] = []
+        try:
+            async with aiohttp.ClientSession() as session:
+                for msg_id, valid in [("a", False), ("a", True), ("a", True), ("b", True)]:
+                    headers = signed_headers(secret, msg_id, body, valid=valid)
+                    async with session.post(url, data=body, headers=headers) as resp:
+                        results.append((resp.status, await resp.text()))
+        finally:
+            await adapter.close(with_client=False)
+        return results
+
+    statuses = asyncio.run(main())
+    # A bad signature is rejected; its retry is processed; a duplicate is acknowledged without a body.
+    assert [status for status, _ in statuses] == [400, 200, 204, 200]
+    assert statuses[1][1] == "pong" and statuses[3][1] == "pong"
