@@ -25,8 +25,8 @@ SOFTWARE.
 from __future__ import annotations
 
 import asyncio
-import datetime
 import logging
+import time
 from typing import TYPE_CHECKING, cast
 
 import aiohttp
@@ -111,7 +111,8 @@ class Websocket:
     ) -> None:
         self._keep_alive_timeout: int = max(10, min(int(keep_alive_timeout), 600))
         self._heartbeat: int = min(self._keep_alive_timeout, 25) + 5
-        self._last_keepalive: datetime.datetime | None = None
+        # time.monotonic(): unlike the wall clock it doesn't jump, e.g. when daylight saving time starts.
+        self._last_keepalive: float | None = None
         self._keep_alive_task: asyncio.Task[None] | None = None
 
         self._session_id: str | None = None
@@ -378,7 +379,7 @@ class Websocket:
                 logger.debug('Received unknown message from %s: "%s>"', self._log_name, self)
                 continue
 
-            self._last_keepalive = datetime.datetime.now()
+            self._last_keepalive = time.monotonic()
 
             try:
                 data: WebsocketMessages = cast("WebsocketMessages", _from_json(message.data))
@@ -425,14 +426,12 @@ class Websocket:
                 logger.warning('Received an unknown message type in %s: "%s"', self._log_name, self)
 
     async def _process_keepalive(self) -> None:
-        assert self._last_keepalive
+        assert self._last_keepalive is not None
         logger.debug('Started keep_alive task on %s: "%s"', self._log_name, self)
 
         while True:
             await asyncio.sleep(self._keep_alive_timeout)
-            now: datetime.datetime = datetime.datetime.now()
-
-            if self._last_keepalive + datetime.timedelta(seconds=self._keep_alive_timeout + 5) < now:
+            if self._last_keepalive + self._keep_alive_timeout + 5 < time.monotonic():
                 await self._create_connection_task()
                 return
 
