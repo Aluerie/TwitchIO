@@ -25,6 +25,7 @@ SOFTWARE.
 
 from __future__ import annotations
 
+import copy
 import inspect
 import re
 import sys
@@ -468,6 +469,9 @@ class FlagsMeta(type):
 
 async def _maybe_call_default(ctx: Context[Any], default: Any) -> Any:
     if not callable(default):
+        # A fresh copy each time, so a command that mutates e.g. a ``list`` default doesn't change it for the next call.
+        if isinstance(default, (list, dict, set)):
+            return copy.copy(default)  # type: ignore[reportUnknownArgumentType]
         return default
 
     result = default(ctx)

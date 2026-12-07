@@ -103,6 +103,10 @@ ignore = [
     "E501",
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# FlagConverter classes take mutable defaults (e.g. `tags: list[str] = []`); they're not class attributes there.
+"tests/test_flags*.py" = ["RUF012"]
+
 [tool.ruff.lint.isort]
 split-on-trailing-comma = true
 combine-as-imports = true
