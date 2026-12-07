@@ -992,7 +992,6 @@ class HTTPClient:
 
         if prompt is not None:
             data["prompt"] = prompt
-            data["user_input_required"] = True
 
         if enabled is not None:
             data["is_enabled"] = enabled
