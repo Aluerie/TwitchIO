@@ -226,7 +226,7 @@ class Bot(Mixin[Any], Client):
         self._save_tokens = save_tokens
 
         if not self._http.client_id:
-            raise RuntimeError('Expected a valid "client_id", instead received: %s', self._http.client_id)
+            raise RuntimeError(f'Expected a valid "client_id", instead received: {self._http.client_id}')
 
         if not token and not self._http.client_secret:
             raise RuntimeError(f'Expected a valid "client_secret", instead received: {self._http.client_secret}')

@@ -473,7 +473,7 @@ class Client:
         self._save_tokens = save_token
 
         if not self._http.client_id:
-            raise RuntimeError('Expected a valid "client_id", instead received: %s', self._http.client_id)
+            raise RuntimeError(f'Expected a valid "client_id", instead received: {self._http.client_id}')
 
         if self._http.client_secret:
             raise RuntimeError('A "client_secret" cannot be used with Device Code Flows.')
@@ -652,7 +652,7 @@ class Client:
         self._save_tokens = save_tokens
 
         if not self._http.client_id:
-            raise RuntimeError('Expected a valid "client_id", instead received: %s', self._http.client_id)
+            raise RuntimeError(f'Expected a valid "client_id", instead received: {self._http.client_id}')
 
         if not token and not self._http.client_secret:
             raise RuntimeError(f'Expected a valid "client_secret", instead received: {self._http.client_secret}')
@@ -3583,8 +3583,10 @@ class AutoClient(Client):
             logger.debug("Potentially broken shards found during Conduit check. Trying to re-associate: %r", broken)
             try:
                 await self._associate_shards(broken)
-            except Exception:
-                logger.warning("An attempt to re-associate Conduit Shards: %r was unsuccessful. Consider rebalancing.")
+            except Exception as e:
+                logger.warning(
+                    "An attempt to re-associate Conduit Shards: %r was unsuccessful: %s. Consider rebalancing.", broken, e
+                )
 
     async def _setup(self) -> None:
         # Subscribe to "conduit.shard.disabled"
@@ -3631,7 +3633,7 @@ class AutoClient(Client):
             raise MissingConduit("No conduit could be found with the provided ID or a new one can not be created.")
 
         if self._force_scale and self._original_shards:
-            logger.info("Scaling %r to %d shards.", len(self._original_shards))
+            logger.info("Scaling %r to %d shards.", self._conduit_info, len(self._original_shards))
             await self._conduit_info.update_shard_count(len(self._original_shards), assign_transports=False)
 
         await self._associate_shards(self._shard_ids)
