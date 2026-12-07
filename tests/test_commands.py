@@ -126,3 +126,37 @@ def test_successful_command_does_not_mark_context_failed() -> None:
     asyncio.run(cmd.invoke(ctx))
     assert ctx._failed is False
     assert ctx.dispatched == []
+
+
+def test_union_stops_at_first_successful_converter() -> None:
+    calls: list[str] = []
+
+    class Fails(commands.Converter[str]):
+        async def convert(self, ctx: Any, arg: str) -> str:
+            calls.append("Fails")
+            raise ValueError
+
+    class First(commands.Converter[str]):
+        async def convert(self, ctx: Any, arg: str) -> str:
+            calls.append("First")
+            return "first"
+
+    class Second(commands.Converter[str]):
+        async def convert(self, ctx: Any, arg: str) -> str:
+            calls.append("Second")
+            return "second"
+
+    @commands.command()
+    async def cmd(ctx: Any, value: Fails | First | Second) -> None: ...
+
+    args, _ = parse(cmd, "x")
+    assert args == ["first"]
+    assert calls == ["Fails", "First"]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("5", 5), ("five", "five")])
+def test_union_of_builtin_types(raw: str, expected: Any) -> None:
+    @commands.command()
+    async def cmd(ctx: Any, value: int | str) -> None: ...
+
+    assert parse(cmd, raw)[0] == [expected]

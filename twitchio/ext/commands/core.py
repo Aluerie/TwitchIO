@@ -495,11 +495,15 @@ class Command(Generic[Component_T, P]):
             except ValueError:
                 pass
 
-            for c in reversed(converters):
+            # The first converter that succeeds wins; the rest don't run, so e.g. ``User | str`` makes no
+            # needless API call once an earlier converter succeeded.
+            for c in converters:
                 try:
                     result = await self._do_conversion(context, param=param, annotation=c, raw=raw)
                 except Exception:
                     continue
+
+                break
 
             if result is MISSING:
                 raise BadArgument(
