@@ -463,23 +463,29 @@ class Command(Generic[Component_T, P]):
         self, context: Context[BotT], param: inspect.Parameter, args: tuple[Any, ...], *, raw: str | None
     ) -> Any:
         name: str = param.name
-        result: Any = MISSING
+        convertible: bool = False
 
-        for arg in reversed(args):
-            type_: type[Any] = type(arg)  # type: ignore
-            if base := DEFAULT_CONVERTERS.get(type_):
-                try:
-                    result = base(raw)
-                except Exception:
-                    continue
+        # Try every choice in order: a conversion that works but gives another value, e.g. "1" as str for
+        # Literal["a", 1], must not stop the search.
+        for arg in args:
+            base = DEFAULT_CONVERTERS.get(type(arg))  # type: ignore
+            if base is None:
+                continue
 
-                break
+            convertible = True
+            try:
+                result = base(raw)
+            except Exception:
+                continue
 
-        if result not in args:
-            pretty: str = " | ".join(str(a) for a in args)
-            raise BadArgument(f'Failed to convert Literal, expected any [{pretty}], got "{raw}".', name=name, value=raw)
+            if result == arg and type(result) is type(arg):  # type: ignore
+                return result
 
-        return result
+        if not convertible:
+            return MISSING
+
+        pretty: str = " | ".join(str(a) for a in args)
+        raise BadArgument(f'Failed to convert Literal, expected any [{pretty}], got "{raw}".', name=name, value=raw)
 
     async def _do_conversion(
         self, context: Context[BotT], param: inspect.Parameter, *, annotation: Any, raw: str | None

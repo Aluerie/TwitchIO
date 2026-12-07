@@ -160,3 +160,35 @@ def test_union_of_builtin_types(raw: str, expected: Any) -> None:
     async def cmd(ctx: Any, value: int | str) -> None: ...
 
     assert parse(cmd, raw)[0] == [expected]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("a", "a"), ("1", 1), ("2", 2)])
+def test_literal_with_mixed_types(raw: str, expected: Any) -> None:
+    from typing import Literal
+
+    @commands.command()
+    async def cmd(ctx: Any, value: Literal["a", 1, 2]) -> None: ...
+
+    value = parse(cmd, raw)[0][0]
+    assert value == expected and type(value) is type(expected)
+
+
+@pytest.mark.parametrize("raw", ["b", "3"])
+def test_literal_rejects_other_values(raw: str) -> None:
+    from typing import Literal
+
+    @commands.command()
+    async def cmd(ctx: Any, value: Literal["a", 1]) -> None: ...
+
+    with pytest.raises(commands.BadArgument):
+        parse(cmd, raw)
+
+
+def test_literal_tries_every_choice() -> None:
+    from typing import Literal
+
+    @commands.command()
+    async def cmd(ctx: Any, value: Literal[1, "a"]) -> None: ...
+
+    assert parse(cmd, "1")[0] == [1]
+    assert parse(cmd, "a")[0] == ["a"]
