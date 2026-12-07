@@ -728,11 +728,9 @@ class Command(Generic[Component_T, P]):
             base_args.insert(0, self._injected)
 
         if self._guards_after_parsing:
+            # Runs the cooldowns too: running them again here would take two tokens per invocation.
             await self._run_guards(context)
             context._passed_guards = True
-
-        if self._guards_after_parsing:
-            await self._run_cooldowns(context)
 
         try:
             await context.bot.before_invoke(context)
