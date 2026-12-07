@@ -142,6 +142,7 @@ class Flag:
 
         A switch is a flag annotated as ``bool`` or ``bool | None``. It can be given without a value,
         e.g. ``--recreate``, which converts to ``True``. It still accepts a value, e.g. ``--recreate no``.
+        Without a prefix it still needs its delimiter, e.g. ``recreate:``, since a bare name is an ordinary word.
         """
         return _is_switch(self)
 
@@ -418,25 +419,29 @@ class FlagsMeta(type):
         keys.extend(re.escape(a) for a in aliases)
         keys = sorted(keys, key=len, reverse=True)
 
-        joined = "|".join(keys)
-        # Longest prefix first, so "--to" is read as "--" + "to", not "-" + "-to".
-        prefix_group = "|".join(re.escape(p) for p in sorted(prefixes, key=len, reverse=True))
-        # A flag must start the input or follow whitespace: "well-to do" has no "-to" flag in it.
-        start = r"(?<!\S)"
-        pattern_str = f"({start}({prefix_group})(?P<flag>{joined}){re.escape(delimiter)})"
+        if keys:
+            joined = "|".join(keys)
+            # Longest prefix first, so "--to" is read as "--" + "to", not "-" + "-to".
+            prefix_group = "|".join(re.escape(p) for p in sorted(prefixes, key=len, reverse=True))
+            # A flag must start the input or follow whitespace: "well-to do" has no "-to" flag in it.
+            start = rf"(?<!\S)(?:{prefix_group})"
+            pattern_str = f"{start}(?P<flag>{joined}){re.escape(delimiter)}"
 
-        # A flag at the very end of the input has no delimiter after it. Switches can be given like that, and so can
-        # any flag when there is a prefix, which makes the flag unambiguous (it then raises MissingFlagArgument).
-        if all(prefixes):
-            end_keys = keys
+            # Without a prefix a bare flag name is an ordinary word, so only "name<delimiter>" counts as a flag.
+            # With a prefix the flag is unambiguous: a switch can be given bare anywhere, e.g. "--force --name: x",
+            # and any flag at the very end without its delimiter is recognised (then raising MissingFlagArgument).
+            if all(prefixes):
+                switch_keys = [re.escape(k) for k, f in flags.items() if f.switch]
+                switch_keys.extend(re.escape(a) for a, target in aliases.items() if flags[target].switch)
+                if switch_keys:
+                    switch_keys.sort(key=len, reverse=True)
+                    pattern_str += rf"|{start}(?P<switch>{'|'.join(switch_keys)})(?=\s|$)"
+                pattern_str += rf"|{start}(?P<end>{joined})(?=\s*$)"
+
+            pattern = re.compile(pattern_str, regex_flags)
         else:
-            end_keys = [re.escape(k) for k, f in flags.items() if f.switch]
-            end_keys.extend(re.escape(a) for a, target in aliases.items() if flags[target].switch)
-            end_keys = sorted(end_keys, key=len, reverse=True)
-        if end_keys:
-            pattern_str += rf"|({start}({prefix_group})(?P<end>{'|'.join(end_keys)})(?=\s*$))"
-
-        pattern = re.compile(pattern_str, regex_flags)
+            # A converter without flags, e.g. a base class that only sets the prefix and delimiter.
+            pattern = re.compile(r"(?!)")
         attrs["__commands_flag_regex__"] = pattern
         attrs["__commands_flags__"] = flags
         attrs["__commands_flag_aliases__"] = aliases
@@ -541,6 +546,7 @@ class FlagConverter(metaclass=FlagsMeta):
       ``bool``, :class:`twitchio.User` or a custom :class:`~twitchio.ext.commands.Converter`.
     - ``T | None``: same as ``T``, with ``None`` as the default.
     - ``bool`` or ``bool | None``: a switch. It can be given without a value, e.g. ``--recreate``, which means ``True``.
+      Without a prefix it still needs its delimiter, e.g. ``recreate:``.
     - ``list[T]``: the flag may be given several times, each value is converted to ``T``.
     - ``tuple[A, B]``: one value split into quoted words, converted to ``A`` and ``B``.
     - ``tuple[T, ...]``: one value split into quoted words, each converted to ``T``.
@@ -662,7 +668,7 @@ class FlagConverter(metaclass=FlagsMeta):
 
         for match in cls.__commands_flag_regex__.finditer(argument):
             begin, end = match.span(0)
-            key = match.group("flag") or match.group("end")
+            key: str = match.group(match.lastgroup or 0)
             if case_insensitive:
                 key = key.casefold()
 
