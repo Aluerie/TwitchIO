@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("uvicorn")
 
-from twitchio.web import StarletteAdapter  # noqa: E402
+from twitchio.web import StarletteAdapter
 
 
 def free_port() -> int:
