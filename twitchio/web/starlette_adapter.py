@@ -225,6 +225,8 @@ class StarletteAdapter(BaseAdapter[BT], Starlette):
                 Route(self._oauth_path, self.oauth_redirect, methods=["GET"]),
                 Route(self._eventsub_path, self.eventsub_callback, methods=["POST"]),
             ],
+            # Uvicorn runs with log_level="critical", which hides its own log of unhandled route errors.
+            exception_handlers={Exception: self._unhandled_route_error},
             lifespan=lifespan,
         )
         self._closing: bool = False
@@ -247,6 +249,12 @@ class StarletteAdapter(BaseAdapter[BT], Starlette):
     def redirect_url(self) -> str:
         """Property returning the fully qualified URL to the OAuth callback."""
         return f"{self._domain}{self._redirect_path}"
+
+    async def _unhandled_route_error(self, request: Request, exc: Exception) -> Response:
+        logger.error(
+            "Ignoring exception in <%s> route %s %s:", self.__class__.__qualname__, request.method, request.url.path, exc_info=exc
+        )
+        return Response("Internal Server Error", status_code=500)
 
     async def event_startup(self) -> None:
         logger.info("Starting %r on %s://%s:%s.", self, self._proto, self._host, self._port)
