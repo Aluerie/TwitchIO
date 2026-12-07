@@ -95,3 +95,34 @@ def test_remove_component_removes_its_commands() -> None:
         assert bot.get_command("p") is None
 
     asyncio.run(main())
+
+
+class DispatchingCtx(FakeCtx):
+    def __init__(self, command: Any, raw: str) -> None:
+        super().__init__(command, raw)
+        self._failed = False
+        self.error_dispatched = False
+        self.dispatched: list[str] = []
+        self.bot.dispatch = lambda event, **_: self.dispatched.append(event)  # type: ignore
+
+
+@pytest.mark.parametrize("raw", ["boom", "not-an-int"])
+def test_failed_command_marks_context_failed(raw: str) -> None:
+    @commands.command()
+    async def cmd(ctx: Any, value: int | None = None) -> None:
+        raise RuntimeError("boom")
+
+    ctx = DispatchingCtx(cmd, "" if raw == "boom" else raw)
+    asyncio.run(cmd.invoke(ctx))
+    assert ctx._failed is True
+    assert ctx.dispatched == ["command_error"]
+
+
+def test_successful_command_does_not_mark_context_failed() -> None:
+    @commands.command()
+    async def cmd(ctx: Any) -> None: ...
+
+    ctx = DispatchingCtx(cmd, "")
+    asyncio.run(cmd.invoke(ctx))
+    assert ctx._failed is False
+    assert ctx.dispatched == []

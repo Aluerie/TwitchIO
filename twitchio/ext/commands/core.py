@@ -759,6 +759,8 @@ class Command(Generic[Component_T, P]):
             await self._dispatch_error(context, error)
 
     async def _dispatch_error(self, context: Context[BotT], exception: CommandError) -> None:
+        # invoke() handles every error itself, so this is where Context learns the command failed.
+        context._failed = True
         payload = CommandErrorPayload(context=context, exception=exception)
 
         if self._error is not None:
