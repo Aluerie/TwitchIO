@@ -297,8 +297,6 @@ class CustomReward:
         ValueError
             title must be a maximum of 45 characters.
         ValueError
-            prompt must be a maximum of 200 characters.
-        ValueError
             Minimum value must be at least 1.
         """
 
@@ -306,8 +304,6 @@ class CustomReward:
             raise ValueError("title must be a maximum of 45 characters.")
         if cost is not None and cost < 1:
             raise ValueError("cost must be at least 1.")
-        if prompt is not None and len(prompt) > 200:
-            raise ValueError("prompt must be a maximum of 200 characters.")
 
         data = await self._http.patch_custom_reward(
             broadcaster_id=self.broadcaster.id,
@@ -331,7 +327,7 @@ class CustomReward:
     def fetch_redemptions(
         self,
         *,
-        status: Literal["CANCELED", "FULFILLED", "UNFULFILLED"],
+        status: Literal["CANCELED", "FULFILLED", "UNFULFILLED"] | None = None,
         ids: list[str] | None = None,
         sort: Literal["OLDEST", "NEWEST"] = "OLDEST",
         first: int = 20,
@@ -347,8 +343,9 @@ class CustomReward:
 
         Parameters
         -----------
-        status: typing.Literal["CANCELED", "FULFILLED", "UNFULFILLED"]
-            The state of the redemption. This can be one of the following: "CANCELED", "FULFILLED", "UNFULFILLED"
+        status: typing.Literal["CANCELED", "FULFILLED", "UNFULFILLED"] | None
+            The state of the redemption. This can be one of the following: "CANCELED", "FULFILLED", "UNFULFILLED".
+            Required if ``ids`` is not provided. This is ignored by Twitch when ``ids`` is provided.
         ids: list[str] | None
             A list of IDs to filter the redemptions by. You may specify up to 50.
         sort: typing.Literal["OLDEST", "NEWEST"]
@@ -365,6 +362,8 @@ class CustomReward:
         ------
         ValueError
             You may only specify up to 50 redemption ids.
+        ValueError
+            You must provide at least a status if not providing any ids.
         """
 
         first = max(1, min(50, first))

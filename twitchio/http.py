@@ -642,7 +642,7 @@ class HTTPClient:
         first: int = 20,
         max_results: int | None = None,
     ) -> HTTPAsyncIterator[ExtensionAnalytics]:
-        params = {"type": type, "First": first}
+        params = {"type": type, "first": first}
 
         if extension_id:
             params["extension_id"] = extension_id
@@ -671,7 +671,7 @@ class HTTPClient:
         first: int = 20,
         max_results: int | None = None,
     ) -> HTTPAsyncIterator[GameAnalytics]:
-        params = {"type": type, "First": first}
+        params = {"type": type, "first": first}
 
         if game_id:
             params["game_id"] = game_id

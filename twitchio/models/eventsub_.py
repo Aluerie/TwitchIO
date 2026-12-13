@@ -558,17 +558,19 @@ class AutomodMessageHold(_ResponderEvent):
     text: str
         The text content of the message.
     level: int | None
-        The level of severity. Measured between 1 to 4. This is `None` if the V2 endpoint is used and the reason is `blocked_term`.
+        The level of severity. Measured between 1 to 4. This is `None` if the V2 endpoint is used and the reason is `blocked_term` or `blocked_link`.
     category: str | None
-        The category of the message. This is `None` if the V2 endpoint is used and the reason is `blocked_term`.
+        The category of the message. This is `None` if the V2 endpoint is used and the reason is `blocked_term` or `blocked_link`.
     held_at: datetime.datetime
         The datetime of when automod saved the message.
     fragments: list[ChatMessageFragment]
         List of chat message fragments.
-    reason: typing.Literal["automod", "blocked_term"] | None
+    reason: typing.Literal["automod", "blocked_term", "blocked_link"] | None
         The reason for the message being held. This is only populated for the V2 endpoint.
     boundaries: list[Boundary]
         The start and end index of the words caught by automod. This is only populated for the V2 endpoint and when the reason is `automod`.
+    blocked_terms: list[AutomodBlockedTerm]
+        The blocked terms found in the message. This is only populated for the V2 endpoint and when the reason is `blocked_term` or `blocked_link`.
 
     """
 
@@ -604,7 +606,7 @@ class AutomodMessageHold(_ResponderEvent):
         automod_data = payload.get("automod") or {}
         blocked_term_data = payload.get("blocked_term") or {}
 
-        self.reason: Literal["automod", "blocked_term"] | None = payload.get("reason")
+        self.reason: Literal["automod", "blocked_term", "blocked_link"] | None = payload.get("reason")
         self.level: int | None = automod_data.get("level") or payload.get("level")
         self.category: str | None = automod_data.get("category") or payload.get("category")
 
@@ -661,9 +663,9 @@ class AutomodMessageUpdate(AutomodMessageHold):
     text: str
         The text content of the message.
     level: int | None
-        The level of severity. Measured between 1 to 4. This is `None` if the V2 endpoint is used and the reason is `blocked_term`.
+        The level of severity. Measured between 1 to 4. This is `None` if the V2 endpoint is used and the reason is `blocked_term` or `blocked_link`.
     category: str | None
-        The category of the message. This is `None` if the V2 endpoint is used and the reason is `blocked_term`.
+        The category of the message. This is `None` if the V2 endpoint is used and the reason is `blocked_term` or `blocked_link`.
     held_at: datetime.datetime
         The datetime of when automod saved the message.
     emotes: list[ChatMessageEmote]
@@ -672,17 +674,18 @@ class AutomodMessageUpdate(AutomodMessageHold):
         List of cheermotes in the message.
     fragments: list[ChatMessageFragment]
         List of chat message fragments.
-    status: typing.Literal["Approved", "Denied", "Expired"]
+    status: typing.Literal["approved", "denied"]
         The message's status. Possible values are:
 
-        - Approved
-        - Denied
-        - Expired
+        - approved
+        - denied
 
-    reason: typing.Literal["automod", "blocked_term"] | None
+    reason: typing.Literal["automod", "blocked_term", "blocked_link"] | None
         The reason for the message being held. This is only populated for the V2 endpoint.
     boundaries: list[Boundary]
         The start and end index of the words caught by automod. This is only populated for the V2 endpoint and when the reason is `automod`.
+    blocked_terms: list[AutomodBlockedTerm]
+        The blocked terms found in the message. This is only populated for the V2 endpoint and when the reason is `blocked_term` or `blocked_link`.
     """
 
     subscription_type = "automod.message.update"
@@ -694,7 +697,7 @@ class AutomodMessageUpdate(AutomodMessageHold):
         self.moderator = PartialUser(
             payload["moderator_user_id"], payload["moderator_user_login"], payload["moderator_user_name"], http=http
         )
-        self.status: Literal["Approved", "Denied", "Expired"] = payload["status"]
+        self.status: Literal["approved", "denied"] = payload["status"]
 
     def __repr__(self) -> str:
         return f"<AutomodMessageUpdate broadcaster={self.broadcaster} user={self.user} message_id={self.message_id} level={self.level}>"
@@ -1683,13 +1686,17 @@ class ChatSub:
         Indicates if the subscription was obtained through Amazon Prime.
     months: int
         The number of months the subscription is for.
+    free_trial: bool
+        Whether the notice is for the start of a free trial. A trial start is usually a ``sub`` notice,
+        but is a ``resub`` notice if the user previously subscribed to the channel through Prime or a gift.
     """
 
-    __slots__ = ("months", "prime", "tier")
+    __slots__ = ("free_trial", "months", "prime", "tier")
 
     def __init__(self, data: ChatSubData) -> None:
         self.tier: Literal["1000", "2000", "3000"] = data["sub_tier"]
         self.prime: bool = bool(data["is_prime"])
+        self.free_trial: bool = bool(data["is_free_trial"])
         self.months: int = int(data["duration_months"])
 
     def __repr__(self) -> str:
@@ -1730,11 +1737,15 @@ class ChatResub:
         Whether or not the gift was anonymous.
     gifter: PartialUser | None
         The user who gifted the subscription.
+    free_trial: bool
+        Whether the notice is for the start of a free trial. A trial start is usually a ``sub`` notice,
+        but is a ``resub`` notice if the user previously subscribed to the channel through Prime or a gift.
     """
 
     __slots__ = (
         "anonymous",
         "cumulative_months",
+        "free_trial",
         "gift",
         "gifter",
         "months",
@@ -1747,6 +1758,7 @@ class ChatResub:
         self.tier: Literal["1000", "2000", "3000"] = data["sub_tier"]
         self.prime: bool = bool(data["is_prime"])
         self.gift: bool = bool(data["is_gift"])
+        self.free_trial: bool = bool(data["is_free_trial"])
         self.months: int = int(data["duration_months"])
         self.cumulative_months: int = int(data["cumulative_months"])
         self.streak_months: int | None = int(data["streak_months"]) if data["streak_months"] is not None else None
@@ -1755,7 +1767,7 @@ class ChatResub:
         )
         gifter = data.get("gifter_user_id")
         self.gifter: PartialUser | None = (
-            PartialUser(str(data["gifter_user_id"]), data["gifter_user_login"], data["gifter_user_name"], http=http)
+            PartialUser(gifter, data["gifter_user_login"], data["gifter_user_name"], http=http)
             if gifter is not None
             else None
         )
@@ -2593,12 +2605,15 @@ class ChannelSubscribe(_ResponderEvent):
         The tier of the subscription. Valid values are 1000, 2000, and 3000.
     gift: bool
         Whether the subscription is a gift.
+    free_trial: bool
+        Whether the notification is for the start of a free trial.
     """
 
     subscription_type = "channel.subscribe"
 
     __slots__ = (
         "broadcaster",
+        "free_trial",
         "gift",
         "tier",
         "user",
@@ -2611,6 +2626,7 @@ class ChannelSubscribe(_ResponderEvent):
         self.user: PartialUser = PartialUser(payload["user_id"], payload["user_login"], payload["user_name"], http=http)
         self.tier: Literal["1000", "2000", "3000"] = payload["tier"]
         self.gift: bool = bool(payload["is_gift"])
+        self.free_trial: bool = bool(payload["is_free_trial"])
 
     def __repr__(self) -> str:
         return f"<ChannelSubscribe broadcaster={self.broadcaster} user={self.user} tier={self.tier} gift={self.gift}>"
@@ -2630,12 +2646,16 @@ class ChannelSubscriptionEnd(_ResponderEvent):
         The tier of the subscription that ended. Valid values are 1000, 2000, and 3000.
     gift: bool
         Whether the subscription was a gift.
+    free_trial: bool
+        Whether the subscription that ended was a free trial the user never paid for.
+        Is ``False`` if the user paid at least once, including a trial that converted and was later refunded.
     """
 
     subscription_type = "channel.subscription.end"
 
     __slots__ = (
         "broadcaster",
+        "free_trial",
         "gift",
         "tier",
         "user",
@@ -2648,6 +2668,7 @@ class ChannelSubscriptionEnd(_ResponderEvent):
         self.user: PartialUser = PartialUser(payload["user_id"], payload["user_login"], payload["user_name"], http=http)
         self.tier: Literal["1000", "2000", "3000"] = payload["tier"]
         self.gift: bool = bool(payload["is_gift"])
+        self.free_trial: bool = bool(payload["is_free_trial"])
 
     def __repr__(self) -> str:
         return f"<ChannelSubscriptionEnd broadcaster={self.broadcaster} user={self.user} tier={self.tier} gift={self.gift}>"
@@ -3231,8 +3252,9 @@ class ChannelModerate(_ResponderEvent):
     ----------
     broadcaster: PartialUser
         The broadcaster who had a moderate event occur.
-    source_broadcaster: PartialUser
-        The channel in which the action originally occurred. Is the same as `broadcaster` if not in shared chat.
+    source_broadcaster: PartialUser | None
+        The channel in which the action originally occurred, if it occurred in another channel of a shared chat session.
+        Is ``None`` if the action did not occur in a shared chat session.
     moderator: PartialUser
         The moderator who performed the action.
     followers: ModerateFollowers | None
@@ -3357,11 +3379,15 @@ class ChannelModerate(_ResponderEvent):
         self.broadcaster: PartialUser = PartialUser(
             payload["broadcaster_user_id"], payload["broadcaster_user_login"], payload["broadcaster_user_name"], http=http
         )
-        self.source_broadcaster: PartialUser = PartialUser(
-            payload["source_broadcaster_user_id"],
-            payload["source_broadcaster_user_login"],
-            payload["source_broadcaster_user_name"],
-            http=http,
+        self.source_broadcaster: PartialUser | None = (
+            PartialUser(
+                payload["source_broadcaster_user_id"],
+                payload["source_broadcaster_user_login"],
+                payload["source_broadcaster_user_name"],
+                http=http,
+            )
+            if payload["source_broadcaster_user_id"] is not None
+            else None
         )
         self.moderator: PartialUser = PartialUser(
             payload["moderator_user_id"], payload["moderator_user_login"], payload["moderator_user_name"], http=http

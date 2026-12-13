@@ -6,6 +6,46 @@
 Changelog
 ##########
 
+3.4.0
+=======
+- twitchio
+    - Additions
+        - Added PKCE (Proof Key for Code Exchange) support to the OAuth flow.
+            - Added ``pkce`` and ``verifier_size`` parameters to ``get_authorization_url``. The generated ``PKCEData`` is available on ``AuthorizationURLPayload.pkce``.
+            - ``user_access_token`` accepts ``state`` and ``verifier`` parameters.
+            - Added ``PKCEData`` to ``twitchio.authentication``.
+        - Added ``TTLCache`` to ``twitchio.utils``. This is a FIFO cache with time based expiry.
+        - Added :attr:`~twitchio.Video.duration_seconds` to :class:`~twitchio.Video`, which returns the video's duration in seconds.
+        - Added :attr:`~twitchio.UserSubscription.free_trial` to :class:`~twitchio.UserSubscription` and :class:`~twitchio.BroadcasterSubscription`.
+    - Changes
+        - Removed the 200 character ``prompt`` limit check in :meth:`~twitchio.PartialUser.create_custom_reward`, :meth:`~twitchio.PartialUser.update_custom_reward` and :meth:`~twitchio.CustomReward.update`, as Twitch no longer enforces it.
+        - ``status`` is now optional in :meth:`~twitchio.CustomReward.fetch_redemptions` when ``ids`` is provided.
+    - Bug fixes
+        - Fixed :attr:`~twitchio.StreamMarker.url` always being ``None``. Twitch returns the key as ``URL``.
+        - Fixed ``first`` not being applied in :meth:`~twitchio.CustomReward.fetch_redemptions`, :meth:`~twitchio.PartialUser.fetch_extension_analytics` and :meth:`~twitchio.PartialUser.fetch_game_analytics`.
+
+- twitchio.web
+    - Additions
+        - :class:`~twitchio.web.AiohttpAdapter` and :class:`~twitchio.web.StarletteAdapter` now support PKCE. Add ``pkce=true`` to the query string of the ``/oauth`` endpoint to use it.
+    - Changes
+        - The adapters now check ``state`` strictly. The ``state`` from each authorization URL is cached for 10 minutes. A callback that has no ``state`` is rejected with ``400``, and a callback whose ``state`` is unknown or has expired is rejected with ``401``.
+        - :class:`~twitchio.web.AiohttpAdapter` now redirects to the authorization URL with ``307 Temporary Redirect`` instead of ``308 Permanent Redirect``, which matches :class:`~twitchio.web.StarletteAdapter`.
+
+- twitchio.eventsub
+    - Additions
+        - Added ``blocked_link`` as a possible :attr:`~twitchio.AutomodMessageHold.reason` for :class:`~twitchio.AutomodMessageHold` and :class:`~twitchio.AutomodMessageUpdate` (V2). When present, :attr:`~twitchio.AutomodMessageHold.blocked_terms` is populated.
+        - Added ``free_trial`` to :class:`~twitchio.ChannelSubscribe`, :class:`~twitchio.ChannelSubscriptionEnd`, :class:`~twitchio.ChatSub` and :class:`~twitchio.ChatResub`.
+    - Changes
+        - :attr:`~twitchio.AutomodMessageUpdate.status` is now typed and documented as ``approved`` or ``denied`` (lowercase), matching what Twitch sends. ``Expired`` has been removed.
+    - Bug fixes
+        - :attr:`~twitchio.ChannelModerate.source_broadcaster` is now correctly ``Optional`` and is ``None`` when the action did not occur in a shared chat session, as Twitch sends null ``source_broadcaster_*`` fields.
+
+- twitchio.ext.commands
+    - Bug fixes
+        - Fixed bound methods not working when added as commands with :meth:`~twitchio.ext.commands.Bot.add_command`. The instance was injected twice and parameters were parsed incorrectly.
+        - Bound commands no longer receive the instance twice in ``__call__``, error handlers, or before/after hooks.
+        - Bound commands whose instance is a :class:`~twitchio.ext.commands.Component` are now removed when that component is removed.
+
 3.3.3
 =======
 - twitchio
@@ -19,6 +59,10 @@ Changelog
     - Bug fixes
         - :attr:`~twitchio.ChatMessageFragment.gif` now correctly returns an optional :class:`~twitchio.ChatMessageGif`
         - :attr:`~twitchio.ChatMessageGif.id` uses correct key for `id`. This was due to incorrect Twitch docs.
+- twitchio.websockets
+    - Bug fixes
+        - Fix a memory leak in websockets
+        - Fix connection issues in websockets due to cancelling it's own reconnection task
 
 3.3.1 - 3.3.2
 ==============

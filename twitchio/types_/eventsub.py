@@ -312,7 +312,7 @@ class AutomodMessageHoldV2Event(BroadcasterUserEvent):
     message_id: str
     message: ChatMessageData
     held_at: str
-    reason: Literal["automod", "blocked_term"]
+    reason: Literal["automod", "blocked_term", "blocked_link"]
     blocked_term: AutomodBlockedTerms | None
     automod: AutomodV2Data | None
 
@@ -323,7 +323,7 @@ class AutomodMessageUpdateEvent(BroadcasterModUserEvent):
     level: int
     category: str
     held_at: str
-    status: Literal["Approved", "Denied", "Expired"]
+    status: Literal["approved", "denied"]
 
 
 class AutomodSettingsUpdateEvent(BroadcasterModeratorEvent):
@@ -496,6 +496,7 @@ class CustomPowerupRedemptionAddEvent(BroadcasterUserEvent):
 class ChatSubData(TypedDict):
     sub_tier: Literal["1000", "2000", "3000"]
     is_prime: bool
+    is_free_trial: bool
     duration_months: int
 
 
@@ -506,6 +507,7 @@ class ChatResubData(TypedDict):
     sub_tier: Literal["1000", "2000", "3000"]
     is_prime: bool
     is_gift: bool
+    is_free_trial: bool
     gifter_is_anonymous: bool | None
     gifter_user_id: str | None
     gifter_user_name: str | None
@@ -698,11 +700,13 @@ class ChannelSharedChatSessionEndEvent(BaseSharedChatSessionData): ...
 class ChannelSubscribeEvent(BroadcasterUserEvent):
     tier: Literal["1000", "2000", "3000"]
     is_gift: bool
+    is_free_trial: bool
 
 
 class ChannelSubscriptionEndEvent(BroadcasterUserEvent):
     tier: Literal["1000", "2000", "3000"]
     is_gift: bool
+    is_free_trial: bool
 
 
 class ChannelSubscriptionGiftEvent(BaseBroadcasterEvent):
@@ -865,9 +869,9 @@ class BaseChannelModerate(TypedDict):
     delete: ModerateDeleteData | None
     automod_terms: ModerateAutoModTermsData | None
     unban_request: ModerateUnbanRequestData | None
-    source_broadcaster_user_id: str
-    source_broadcaster_user_login: str
-    source_broadcaster_user_name: str
+    source_broadcaster_user_id: str | None
+    source_broadcaster_user_login: str | None
+    source_broadcaster_user_name: str | None
     shared_chat_ban: ModerateBanData | None
     shared_chat_unban: ModerateUnbanData | None
     shared_chat_timeout: ModerateTimeoutData | None
