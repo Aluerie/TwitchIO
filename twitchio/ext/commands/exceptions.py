@@ -38,6 +38,7 @@ __all__ = (
     "ArgumentError",
     "BadArgument",
     "BadFlagArgument",
+    "BadUnionArgument",
     "CommandError",
     "CommandExistsError",
     "CommandHookError",
@@ -164,6 +165,27 @@ class BadArgument(ConversionError):
         self.name: str | None = name
         self.value: str | None = value
         super().__init__(msg)
+
+
+class BadUnionArgument(BadArgument):
+    """Exception raised when no converter of a :class:`~typing.Union` parameter could convert the argument.
+
+    A Union of a single converter and ``None``, e.g. ``User | None``, raises that converter's error instead.
+
+    Attributes
+    ----------
+    converters: tuple[Any, ...]
+        The converters that were tried, in order.
+    errors: list[Exception]
+        The error each converter raised, in the same order.
+    """
+
+    def __init__(
+        self, msg: str, *, name: str | None = None, value: str | None, converters: tuple[Any, ...], errors: list[Exception]
+    ) -> None:
+        self.converters: tuple[Any, ...] = converters
+        self.errors: list[Exception] = errors
+        super().__init__(msg, name=name, value=value)
 
 
 class MissingRequiredArgument(ArgumentError):

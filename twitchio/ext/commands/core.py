@@ -540,23 +540,25 @@ class Command(Generic[Component_T, P]):
 
             # The first converter that succeeds wins; the rest don't run, so e.g. ``User | str`` makes no
             # needless API call once an earlier converter succeeded.
+            errors: list[Exception] = []
             for c in converters:
                 try:
-                    result = await self._do_conversion(context, param=param, annotation=c, raw=raw)
-                except Exception:
-                    continue
+                    return await self._do_conversion(context, param=param, annotation=c, raw=raw)
+                except Exception as e:
+                    errors.append(e)
 
-                break
+            if len(errors) == 1:
+                # ``X | None`` fails exactly like ``X``: keep the converter's own error (and its message)
+                raise errors[0]
 
-            if result is MISSING:
-                pretty = ", ".join(_type_name(c) for c in converters)
-                raise BadArgument(
-                    f'Failed to convert argument "{name}" with any converter from Union: {pretty}.',
-                    name=name,
-                    value=raw,
-                )
-
-            return result
+            pretty = ", ".join(_type_name(c) for c in converters)
+            raise BadUnionArgument(
+                f'Failed to convert argument "{name}" with any converter from Union: {pretty}.',
+                name=name,
+                value=raw,
+                converters=tuple(converters),
+                errors=errors,
+            )
 
         if getattr(annotation, "__origin__", None) is Literal:
             result = self._convert_literal_type(context, param, annotation.__args__, raw=raw)

@@ -37,6 +37,8 @@ Exceptions
 
 .. autoexception:: twitchio.ext.commands.BadArgument
 
+.. autoexception:: twitchio.ext.commands.BadUnionArgument
+
 .. autoexception:: twitchio.ext.commands.MissingRequiredArgument
 
 .. autoexception:: twitchio.ext.commands.TooManyArguments
@@ -88,6 +90,7 @@ Exception Hierarchy
             - :exc:`ArgumentError`
                 - :exc:`ConversionError`
                     - :exc:`BadArgument`
+                        - :exc:`BadUnionArgument`
                         - :exc:`FlagError`
                             - :exc:`BadFlagArgument`
                             - :exc:`MissingFlagArgument`

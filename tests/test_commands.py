@@ -456,3 +456,35 @@ def test_non_optional_union_still_raises() -> None:
 
     with pytest.raises(commands.BadArgument):
         parse(cmd, "abc")
+
+
+def test_optional_converter_keeps_its_error() -> None:
+    class NotFound(Exception): ...
+
+    class Player(commands.Converter[str]):
+        async def convert(self, ctx: Any, arg: str) -> str:
+            raise NotFound("Pudge is not in this match.")
+
+    @commands.command()
+    async def cmd(ctx: Any, *, player: Player | None = None) -> None: ...
+
+    with pytest.raises(commands.BadArgument) as info:
+        parse(cmd, "puge")
+    assert not isinstance(info.value, commands.BadUnionArgument)
+    assert isinstance(info.value.__cause__, NotFound)
+    assert parse(cmd, "") == ([], {"player": None})
+
+
+def test_union_error_keeps_every_converter_error() -> None:
+    class Fails(commands.Converter[str]):
+        async def convert(self, ctx: Any, arg: str) -> str:
+            raise ValueError
+
+    @commands.command()
+    async def cmd(ctx: Any, value: Fails | int) -> None: ...
+
+    with pytest.raises(commands.BadUnionArgument) as info:
+        parse(cmd, "abc")
+    assert info.value.converters == (Fails, int)
+    assert [type(error) for error in info.value.errors] == [commands.BadArgument, commands.BadArgument]
+    assert isinstance(info.value.errors[0].__cause__, ValueError)
